@@ -97,11 +97,25 @@ export class Hud {
     this.starsEl.classList.toggle('hot', stars > 0);
   }
 
+  setLife(n, unread) {
+    if (!this.needEls) this.needEls = ['hunger', 'energy', 'mood'].map((k) => [k, document.querySelector(`#needs .${k} i`)]);
+    for (const [k, el] of this.needEls) {
+      const v = Math.round(n[k]);
+      el.style.width = v + '%';
+      el.parentElement.classList.toggle('low', v < 20);
+    }
+    const ph = document.getElementById('phoneHint');
+    const t = unread ? `手机 P · ${unread} 条新消息` : '手机 P';
+    if (ph.textContent !== t) ph.textContent = t;
+    ph.classList.toggle('new', !!unread);
+  }
+
   setObjective(o) {
     const txt = o ? o.text : '';
     if (this.objEl.textContent !== txt) this.objEl.textContent = txt;
     this.objEl.classList.toggle('show', !!o);
     this.objEl.classList.toggle('urgent', !!(o && o.urgent));
+    if (o) this.objEl.style.borderLeftColor = o.color || '#ffc400';
   }
 
   busted(title, msg) {

@@ -12,7 +12,7 @@ function frontPoint(b, out = 1.6) {
   return { x: cx + nx * (hx + out), z: cz + nz * (hz + out) };
 }
 
-function marker(color) {
+export function marker(color) {
   const g = new THREE.Group();
   const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
   const cyl = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 2.4, 28, 1, true), mat);

@@ -17,12 +17,23 @@
     <div id="tod">上午</div>
   </div>
   <canvas id="minimap" width="200" height="200"></canvas>
-  <div id="status"><div id="money">¥ 500</div><div id="stars"></div></div>
+  <div id="status">
+    <div id="money">¥ 500</div><div id="stars"></div>
+    <div id="needs">
+      <div class="need hunger"><span>饱腹</span><b><i></i></b></div>
+      <div class="need energy"><span>精力</span><b><i></i></b></div>
+      <div class="need mood"><span>心情</span><b><i></i></b></div>
+    </div>
+    <div id="phoneHint">手机 P</div>
+  </div>
+  <div id="prompt"></div>
   <div id="objective"></div>
   <canvas id="speedo" width="170" height="170"></canvas>
   <div id="help">
     <b>操作</b>
     <span><kbd>F</kbd> 上车 / 下车 / 抢车</span>
+    <span><kbd>E</kbd> 说话 / 进店</span>
+    <span><kbd>P</kbd> 手机</span>
     <span><kbd>J</kbd> 外卖接单</span>
     <span><kbd>W</kbd><kbd>↑</kbd> 加速 / 走</span>
     <span><kbd>S</kbd><kbd>↓</kbd> 刹车 / 倒车</span>
@@ -31,7 +42,7 @@
     <span><kbd>空格</kbd> 急刹</span>
     <span><kbd>H</kbd> 按喇叭</span>
     <span><kbd>C</kbd> 切换镜头</span>
-    <span><kbd>T</kbd> 切换时间</span>
+    <span><kbd>T</kbd> 等一小时</span>
     <span><kbd>B</kbd> 挡风被</span>
     <span><kbd>G</kbd> 戴 / 摘头盔</span>
     <span><kbd>M</kbd> 大地图</span>
@@ -39,6 +50,23 @@
     <span class="dim"><kbd>I</kbd> 隐藏帮助</span>
   </div>
   <div id="toast"></div>
+</div>
+
+<div id="dialog"><div class="who"></div><div class="text"></div><div class="choices"></div><div class="hint"></div></div>
+<div id="menu"><h3></h3><div class="sub"></div><div class="items"></div><div class="foot">数字键选择 · E / Esc 离开</div></div>
+<div id="phone">
+  <div class="bar"><span class="clock"></span><span class="bal"></span></div>
+  <div class="tabs"><button data-tab="msg"><kbd>1</kbd> 微信</button><button data-tab="quest"><kbd>2</kbd> 备忘</button></div>
+  <div class="body"></div>
+  <div class="foot">P / Esc 收起手机</div>
+</div>
+<div id="slots">
+  <h3>后屋</h3>
+  <div class="money"></div>
+  <div class="reels"><div class="reel">7</div><div class="reel">铃</div><div class="reel">桃</div></div>
+  <div class="msg"></div>
+  <div class="bets"><button data-bet="10"><kbd>1</kbd> 押 10</button><button data-bet="50"><kbd>2</kbd> 押 50</button></div>
+  <div class="foot">空格 拉一把 · Esc 走人　｜　三个 7 赔 100 倍，三个桃赔 5 倍，两个桃赔 1.5 倍</div>
 </div>
 
 <div id="busted"><h2>被抓了</h2><p></p></div>
@@ -52,6 +80,8 @@
   </div>
   <div class="right">
     <button data-key="KeyF" class="small">上下车</button>
+    <button data-key="KeyE" class="small">互动</button>
+    <button data-key="KeyP" class="small">手机</button>
     <button data-key="KeyJ" class="small">接单</button>
     <button data-key="KeyH" class="small">喇叭</button>
     <button data-key="KeyS">刹</button>
@@ -63,9 +93,10 @@
 <div id="start">
   <div class="card">
     <h1>小镇青年模拟器</h1>
-    <p class="sub">青石镇 · 骑小电驴、抢车、跑外卖、躲警察</p>
-    <p>兜里只有 500 块。按 <b>J</b> 打开外卖 App 接单挣钱，<br>按 <b>F</b> 下车走路，或者把路边停着的车“借”走。<br>小心：抢车、撞人、当着交警闯红灯都会被通缉。</p>
+    <p class="sub">青石镇 · 一个回乡青年的日常</p>
+    <p>厂子倒了，你骑着鬼火回到老家。<br>跑外卖、找老同学、帮发小的忙，攒钱过日子。<br>镇上的事，听说的总比看到的多。</p>
     <button id="goBtn">骑上车，出发</button>
+    <button id="newBtn" hidden>重新开始</button>
     <p class="dim">WASD / 方向键骑车 · 按 Enter 开始</p>
   </div>
 </div>

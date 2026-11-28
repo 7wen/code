@@ -5,7 +5,10 @@ import { Player } from './scooter.js';
 import { Hero } from './hero.js';
 import { CarDrive } from './drive.js';
 import { Police } from './police.js';
-import { Jobs } from './jobs.js';
+import { Jobs, marker } from './jobs.js';
+import { Life, isOpen, HOURS } from './life.js';
+import { Story } from './story.js';
+import { UI } from './ui.js';
 import { Traffic } from './traffic.js';
 import { Peds } from './peds.js';
 import { Hud } from './hud.js';
@@ -66,6 +69,10 @@ const TOD = [
 const state = { tod: 0, todFrom: TOD[0], todT: 1, camMode: 0, started: false, shake: 0, yawOff: 0, pitchOff: 0, helpOn: true };
 let M, W, player, traffic, peds, hud, input, sound, hero, police, jobs, ctl;
 const owned = [];   // 抢来的车
+let life, story, ui, storyMarker;
+const flags = {};
+const messages = [];
+let unread = 0;
 const sunDir = new THREE.Vector3();
 const _c1 = new THREE.Color(), _c2 = new THREE.Color();
 const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3();
@@ -101,10 +108,9 @@ function applyTOD(a, b, t) {
 }
 
 function setTOD(i) {
-  const cur = TOD[state.tod];
-  state.todFrom = { ...cur };
-  state.tod = i;
-  state.todT = 0;
+  // 调试：0 上午 / 1 傍晚 / 2 夜晚
+  life.minutes = [10, 18.6, 22][i] * 60;
+  applyTOD(...todAt(life.hour));
 }
 
 function resize() {
@@ -204,26 +210,58 @@ function init() {
   police = new Police(scene, M, W, traffic);
   jobs = new Jobs(scene, W);
   ctl = player;
-  state.money = loadMoney();
+  state.money = 500;
+  life = new Life(scene, M, W);
+  ui = new UI();
+  storyMarker = marker(0xffd24a);
+  scene.add(storyMarker);
   input = new Input(canvas);
   hud = new Hud(W);
   sound = new Sound();
-  applyTOD(TOD[0], TOD[0], 1);
+  const ctx = {
+    life, ui, flags,
+    money: () => state.money,
+    pay(n) { if (state.money < n) return false; state.money -= n; return true; },
+    earn(n) { state.money += n; sound.cash(); },
+    msg, toast: (t) => hud.toast(t), jobsDone: () => jobs.done, save: saveGame,
+  };
+  story = new Story(ctx);
+  const saved = hasSave();
+  if (saved) document.getElementById('goBtn').textContent = '继续上次的日子';
+  document.getElementById('newBtn').hidden = !saved;
+  applyTOD(...todAt(life.hour));
   updateCamera(0.016);
   loadingEl.classList.add('hide');
   startEl.classList.add('show');
-  const go = () => {
+  const go = (fresh) => {
     if (state.started) return;
     state.started = true;
     startEl.classList.remove('show');
     sound.init();
     canvas.focus();
+    if (!fresh && loadGame()) {
+      // 读档：在家门口醒来，小电驴停在旁边
+      const H = life.places.home;
+      player.reset(H.x + Math.cos(H.h) * 2.5, H.z - Math.sin(H.h) * 2.5, H.h + Math.PI / 2);
+      exitVehicle(true);
+      hero.place(H.x, H.z, H.h);
+      applyTOD(...todAt(life.hour));
+      hud.toast(`${life.stamp()}　${story.objective() || '随便逛逛吧'}`);
+    } else {
+      try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* 无所谓 */ }
+      ui.dialog([
+        { text: '东莞，电子厂。流水线停了三天之后，老板跑了。' },
+        { text: '你用最后一个月工资换了辆二手鬼火，骑了一千二百公里，回到青石镇。' },
+        { text: '兜里还剩 500 块。家在镇子西边，新华路附近。' },
+      ], () => hud.toast('新任务：回到青石镇　按 P 看手机'));
+    }
   };
-  document.getElementById('goBtn').addEventListener('click', go);
-  addEventListener('keydown', (e) => { if (e.code === 'Enter' || e.code === 'Space') go(); });
+  document.getElementById('goBtn').addEventListener('click', () => go(false));
+  document.getElementById('newBtn').addEventListener('click', () => go(true));
+  addEventListener('keydown', (e) => { if (!state.started && (e.code === 'Enter' || e.code === 'Space')) go(false); });
   // 调试用：瞬移、快进模拟
   window.__town = {
-    scene, camera, player, traffic, peds, W, M, state, setTOD, renderer, police, jobs, owned,
+    scene, camera, player, traffic, peds, W, M, state, setTOD, renderer, police, jobs, owned, life, story, ui, flags, messages,
     get ctl() { return ctl; }, get hero() { return hero; },
     teleport(x, z, h) {
       if (ctl === player) player.reset(x, z, h);
@@ -261,8 +299,27 @@ function loop(now) {
 // ---------------- 上车 / 下车 / 抢车 ----------------
 const STATION = { x: 8, z: -73, h: Math.PI / 2 };   // 派出所门口（镇政府旁）
 
-function saveMoney() { try { localStorage.setItem('qingshi.money', String(state.money)); } catch (e) { /* 存不了就算了 */ } }
-function loadMoney() { try { const v = parseInt(localStorage.getItem('qingshi.money'), 10); return Number.isFinite(v) ? v : 500; } catch (e) { return 500; } }
+// ---------------- 存档 ----------------
+const SAVE_KEY = 'qingshi.save.v1';
+function saveGame() {
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ money: state.money, life: life.toJSON(), story: story.toJSON(), flags, messages, jobsDone: jobs.done })); } catch (e) { /* 存不了就算了 */ }
+}
+function hasSave() { try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } }
+function loadGame() {
+  try {
+    const o = JSON.parse(localStorage.getItem(SAVE_KEY));
+    if (!o) return false;
+    state.money = o.money; life.load(o.life); story.load(o.story);
+    Object.assign(flags, o.flags); messages.push(...(o.messages || [])); jobs.done = o.jobsDone || 0;
+    return true;
+  } catch (e) { return false; }
+}
+const saveMoney = saveGame;
+function msg(from, text) {
+  messages.push({ from, text, time: life.stamp() });
+  if (messages.length > 40) messages.shift();
+  unread++;
+}
 
 function crime(n, msg) {
   if (police.crime(n)) hud.toast(msg + '　通缉等级上升');
@@ -343,6 +400,217 @@ function busted() {
   hud.busted('被抓了', `罚款 ¥${fine}，在派出所写了份检讨。小电驴还停在原地。`);
 }
 
+// ---------------- 小镇生活：店铺、回家、老虎机、晕倒 ----------------
+const EAT = {
+  '沙县小吃': [['拌面 + 扁肉', 12, 45], ['蒸饺', 8, 25]],
+  '兰州牛肉拉面': [['牛肉拉面（大碗）', 16, 55], ['牛肉拉面（小碗）', 12, 40]],
+  '黄焖鸡米饭': [['黄焖鸡米饭', 18, 55], ['加份土豆', 3, 8]],
+  '家常菜馆': [['小炒肉盖饭', 20, 60], ['番茄炒蛋盖饭', 15, 50]],
+  '早餐 包子 豆浆': [['包子 + 豆浆', 5, 30], ['油条 + 豆腐脑', 6, 32]],
+  '麻辣烫': [['麻辣烫（称重）', 18, 50, 6]],
+  '烧烤 夜宵': [['烤串 + 一瓶啤酒', 35, 45, 12]],
+  '甜心奶茶': [['珍珠奶茶', 12, 10, 10]],
+};
+
+function closedText(kind) {
+  const [a, b] = HOURS[kind];
+  return `关门了（营业 ${a}:00–${b > 24 ? b - 24 : b}:00）`;
+}
+
+function spotPrompt(s) {
+  if (!isOpen(s.kind, life.hour)) return `「${s.name}」${closedText(s.kind)}`;
+  return s.kind === 'home' ? '按 E 回家' : `按 E 进「${s.name}」`;
+}
+
+function buy(price, text, fn) {
+  return () => {
+    if (state.money < price) { hud.toast('钱不够了'); return true; }
+    state.money -= price;
+    fn();
+    hud.toast(text);
+    saveGame();
+  };
+}
+
+function openSpot(s) {
+  const h = life.hour;
+  if (!isOpen(s.kind, h)) { hud.toast(`「${s.name}」${closedText(s.kind)}`); return; }
+  const N = life.needs;
+  if (s.kind === 'eat') {
+    const items = (EAT[s.name] || [['盖饭', 15, 50]]).map(([n, p, f, m = 4]) => ({
+      text: n, sub: `¥${p}　饱腹 +${f}${m ? `　心情 +${m}` : ''}`,
+      fn: buy(p, `吃了${n}`, () => { life.add('hunger', f); life.add('mood', m); life.advance(20); }),
+    }));
+    ui.menu(s.name, `饱腹 ${Math.round(N.hunger)}　·　兜里 ¥${state.money}`, items);
+  } else if (s.kind === 'shop') {
+    ui.menu(s.name, `兜里 ¥${state.money}`, [
+      { text: '红牛', sub: '¥6　精力 +20', fn: buy(6, '一罐红牛下肚，精神了', () => life.add('energy', 20)) },
+      { text: '面包 + 火腿肠', sub: '¥6　饱腹 +22', fn: buy(6, '垫了垫肚子', () => life.add('hunger', 22)) },
+      { text: '冰红茶', sub: '¥3　心情 +3', fn: buy(3, '冰红茶，透心凉', () => life.add('mood', 3)) },
+      { text: '一包烟', sub: '¥15　心情 +6　精力 +4', fn: buy(15, '买了包烟', () => { life.add('mood', 6); life.add('energy', 4); }) },
+    ]);
+  } else if (s.kind === 'netcafe') {
+    const night = h >= 22 || h < 6;
+    ui.menu(s.name, '包间里全是开黑的初中生。', [
+      { text: '上网一小时', sub: '¥5　心情 +12　精力 −8', fn: buy(5, '打了一小时游戏', () => { life.advance(60); life.add('mood', 12); life.add('energy', -8); }) },
+      { text: '包夜到早上七点', sub: night ? '¥25　心情 +25　精力 −40' : '晚上十点以后才能包夜', disabled: !night,
+        fn: buy(25, '通宵了，眼睛发酸', () => { const m = (7 * 60 - life.minutes + 1440) % 1440; life.advance(m); life.add('mood', 25); life.add('energy', -40); }) },
+    ]);
+  } else if (s.kind === 'pool') {
+    const night = h >= 22 || h < 3;
+    const items = [{ text: '打一局台球', sub: '¥10　心情 +10　40 分钟', fn: buy(10, '打了一局，输了半瓶可乐', () => { life.advance(40); life.add('mood', 10); }) }];
+    if (flags.slots) items.push({ text: '去后屋看看', sub: night ? '烟雾缭绕，灯光闪烁' : '后屋的门锁着，夜里十点才开', disabled: !night, fn: () => { openSlots(); return true; } });
+    ui.menu(s.name, '老板叼着烟在看抖音。', items);
+  } else if (s.kind === 'barber') {
+    ui.menu(s.name, '店里放着十年前的流行歌。', [
+      { text: '剪个头', sub: '¥20　心情 +8　30 分钟', fn: buy(20, '剪完头，清爽多了', () => { life.advance(30); life.add('mood', 8); flags.haircut = true; }) },
+    ]);
+  } else if (s.kind === 'home') {
+    const dinner = h >= 17 && h < 20 && flags.dinnerDay !== life.day;
+    const sleepy = h >= 21 || h < 6 || N.energy < 35;
+    ui.menu('家', `${life.stamp()}　精力 ${Math.round(N.energy)}　饱腹 ${Math.round(N.hunger)}`, [
+      { text: '吃妈做的饭', sub: dinner ? '免费　饱腹 +60　心情 +6' : flags.dinnerDay === life.day ? '今天已经吃过了' : '饭点是晚上五点到八点', disabled: !dinner,
+        fn: () => { flags.dinnerDay = life.day; life.add('hunger', 60); life.add('mood', 6); life.advance(30); hud.toast('红烧肉，还是那个味'); saveGame(); } },
+      { text: '睡觉', sub: sleepy ? '睡到早上七点，精力回满，自动存档' : '现在还不困', disabled: !sleepy,
+        fn: () => { life.sleepUntil(7); applyTOD(...todAt(life.hour)); saveGame(); hud.toast(`${life.stamp()}　新的一天`); } },
+      { text: '存档', sub: '把今天的进度记下来', fn: () => { saveGame(); hud.toast('已存档'); } },
+    ]);
+  }
+}
+
+// 老虎机：庄家永远是赢的（返还率大约 91%）
+const REEL = [['7', 1], ['BAR', 2], ['铃', 3], ['瓜', 4], ['桃', 5]];
+const PAY3 = { 7: 100, BAR: 40, 铃: 15, 瓜: 8, 桃: 5 };
+function reel() {
+  let r = Math.random() * 15;
+  for (const [s, w] of REEL) { r -= w; if (r <= 0) return s; }
+  return '桃';
+}
+function openSlots() {
+  flags.spinsTonight = flags.slotsDay === life.day ? flags.spinsTonight || 0 : 0;
+  flags.slotsDay = life.day;
+  ui.slots(() => state.money, (bet) => {
+    if (state.money < bet) return null;
+    state.money -= bet;
+    flags.spinsTonight++;
+    life.advance(2);
+    const r = [reel(), reel(), reel()];
+    let win = 0;
+    if (r[0] === r[1] && r[1] === r[2]) win = bet * PAY3[r[0]];
+    else if (r.filter((x) => x === '桃').length === 2) win = Math.round(bet * 1.5);
+    state.money += win;
+    if (win > bet) life.add('mood', 3); else life.add('mood', -1.5);
+    // 被派出所端了的概率，玩得越久越高
+    const raided = Math.random() < 0.004 + flags.spinsTonight * 0.0006;
+    if (raided) return { reels: r, msg: '“砰砰砰——派出所的！都别动！”', after: () => setTimeout(() => { ui.close(); raid(); }, 900) };
+    saveGame();
+    return { reels: r, msg: win ? (win >= bet * 15 ? `大奖！赢了 ¥${win}！` : `赢了 ¥${win}`) : ['没中', '差一点', '再来一把就回本', '旁边大哥又赢了'][(Math.random() * 4) | 0] };
+  });
+}
+
+function raid() {
+  const fine = Math.min(state.money, 500);
+  state.money -= fine;
+  exitVehicle(true);
+  hero.place(STATION.x, STATION.z, STATION.h);
+  life.sleepUntil(9);
+  life.add('mood', -30);
+  applyTOD(...todAt(life.hour));
+  flags.raided = (flags.raided || 0) + 1;
+  msg('妈', '派出所给我打电话了……你怎么能去那种地方！今晚回家吃饭，咱俩好好说说。');
+  hud.busted('被查了', `派出所扫赌，罚款 ¥${fine}，在所里蹲了一夜`);
+  saveGame();
+}
+
+function passOut() {
+  ui.dialog([
+    { text: '你眼皮越来越沉，在路边台阶上坐下，就再也没站起来……' },
+    { text: '醒来已经是早上。是隔壁王姨把你扶回了家。兜里少了五十块，不知道丢哪了。' },
+  ], () => {
+    life.sleepUntil(8);
+    life.needs.energy = 65;
+    state.money = Math.max(0, state.money - 50);
+    exitVehicle(true);
+    const H = life.places.home;
+    hero.place(H.x, H.z, H.h);
+    applyTOD(...todAt(life.hour));
+    msg('妈', '你昨晚怎么回事？以后累了就回家睡！');
+    saveGame();
+  });
+}
+
+function talk(npc) {
+  if (story.event({ type: 'talk', id: npc.id })) return;
+  const lines = story.smallTalk(npc.id);
+  if (lines) ui.dialog(lines);
+}
+
+function openPhone() {
+  unread = 0;
+  const N = life.needs;
+  ui.phone({
+    clock: life.stamp(), money: state.money, messages,
+    questTitle: story.title, objective: story.objective(),
+    stats: [['饱腹', Math.round(N.hunger)], ['精力', Math.round(N.energy)], ['心情', Math.round(N.mood)], ['外卖单数', jobs.done]],
+    log: story.log,
+  });
+}
+
+// 不同钟点的天色
+const TOD_KEYS = [[0, 2], [5, 2], [6.5, 1], [8, 0], [17, 0], [18.6, 1], [20, 2], [24, 2]];
+function todAt(h) {
+  for (let i = 0; i + 1 < TOD_KEYS.length; i++) {
+    const [a, ia] = TOD_KEYS[i], [b, ib] = TOD_KEYS[i + 1];
+    if (h >= a && h <= b) return [TOD[ia], TOD[ib], b > a ? (h - a) / (b - a) : 0];
+  }
+  return [TOD[2], TOD[2], 0];
+}
+
+const inside = {};
+let todT = 0, saveT = 0;
+// 每帧的生活逻辑；返回 true 表示游戏暂停（界面打开着）
+function lifeStep(dt) {
+  if (ui.open) { ui.prompt(''); return true; }
+  // 一秒钟 = 镇上一分钟
+  const newDay = life.advance(dt, ctl === hero && input.run && Math.abs(hero.v) > 3);
+  if (newDay) { flags.momDay = null; }
+  todT -= dt;
+  if (todT <= 0) { applyTOD(...todAt(life.hour)); todT = 0.25; }
+  saveT -= dt;
+  if (saveT <= 0) { saveGame(); saveT = 60; }
+
+  // 傍晚妈妈发消息
+  if (life.hour >= 17 && life.hour < 17.2 && flags.momDay !== life.day && story.i > 0) {
+    flags.momDay = life.day;
+    msg('妈', ['晚上回来吃饭不？炖了排骨。', '饭做好了，回来吃。', '你爸今天钓了条鱼，回来吃饭。'][life.day % 3]);
+    hud.toast('收到一条微信：妈　按 P 查看');
+  }
+
+  // 到达剧情地点
+  for (const id in life.places) {
+    const P = life.places[id];
+    const inn = Math.hypot(ctl.pos.x - P.x, ctl.pos.z - P.z) < 3;
+    if (inn && !inside[id]) story.event({ type: 'arrive', id });
+    inside[id] = inn;
+  }
+
+  // 附近能互动的
+  const near = ctl === hero ? life.nearby(hero.pos.x, hero.pos.z) : { npc: null, spot: null };
+  if (near.npc) ui.prompt(`按 E 和${near.npc.name}说话`);
+  else if (near.spot) ui.prompt(spotPrompt(near.spot));
+  else if (ctl !== hero && Math.abs(ctl.v) < 1 && (life.nearby(ctl.pos.x, ctl.pos.z).npc || life.nearby(ctl.pos.x, ctl.pos.z).spot)) ui.prompt('按 F 下车');
+  else ui.prompt('');
+  if (state.started && input.pressed('KeyE')) {
+    if (near.npc) talk(near.npc);
+    else if (near.spot) openSpot(near.spot);
+  }
+  if (state.started && input.pressed('KeyP')) openPhone();
+
+  // 撑不住了
+  if (life.needs.energy <= 0) passOut();
+  return ui.open;
+}
+
 // ---------------- 每帧 ----------------
 const tmpCircles = [];
 let wasInCross = false;
@@ -350,12 +618,19 @@ let ramCd = 0;
 
 function step(dt) {
   const active = state.started;
+  if (active && lifeStep(dt)) {
+    // 界面打开时暂停，只刷新镜头和 HUD
+    updateCamera(dt);
+    hud.update(0, ctl, traffic, place, life.stamp());
+    input.endFrame();
+    return;
+  }
   // 按键
   if (active) {
     if (input.pressed('KeyF')) toggleVehicle();
-    if (input.pressed('KeyJ')) hud.toast(jobs.toggle(ctl));
+    if (input.pressed('KeyJ')) hud.toast(flags.jobs ? jobs.toggle(ctl) : '还没有外卖骑手账号——先去找阿强');
     if (input.pressed('KeyC')) { state.camMode = (state.camMode + 1) % CAM_MODES.length; hud.toast('镜头：' + CAM_MODES[state.camMode].name); camInit = false; }
-    if (input.pressed('KeyT')) { setTOD((state.tod + 1) % TOD.length); hud.toast('时间：' + TOD[state.tod].name); }
+    if (input.pressed('KeyT')) { life.advance(60); applyTOD(...todAt(life.hour)); hud.toast(`等了一个小时　${life.clock()}`); }
     if (input.pressed('KeyB') && ctl === player) { player.m.quilt.visible = !player.m.quilt.visible; hud.toast(player.m.quilt.visible ? '挡风被：装上了，暖和' : '挡风被：拆了'); }
     if (input.pressed('KeyG') && ctl === player) { player.helmet = !player.helmet; player.setRiding(true); hud.toast(player.helmet ? '头盔：戴上了' : '头盔：摘了，吹吹风'); }
     if (input.pressed('KeyR')) {
@@ -419,13 +694,8 @@ function step(dt) {
   // 外卖
   const jev = jobs.update(dt, ctl);
   if (jev.msg) hud.toast(jev.msg);
-  if (jev.money) { state.money = Math.max(0, state.money + jev.money); saveMoney(); if (jev.money > 0) sound.cash(); }
+  if (jev.money) { state.money = Math.max(0, state.money + jev.money); saveMoney(); if (jev.money > 0) { sound.cash(); story.event({ type: 'job' }); } }
 
-  // 时间段过渡
-  if (state.todT < 1) {
-    state.todT = Math.min(1, state.todT + dt / 1.5);
-    applyTOD(state.todFrom, TOD[state.tod], state.todT);
-  }
 
   // 红绿灯
   for (const s of W.signals) {
@@ -455,13 +725,22 @@ function step(dt) {
   const blips = [];
   const obj = jobs.objective();
   if (obj) blips.push({ x: obj.target.x, z: obj.target.z, color: obj.color, edge: true, r: 5.5 });
+  const st = story.target() && life.places[story.target()];
+  storyMarker.visible = !!st;
+  if (st) {
+    storyMarker.position.set(st.x, life.W.ground.heightAt(st.x, st.z) + 0.02, st.z);
+    storyMarker.userData.arrow.position.y = 3.3 + Math.sin(performance.now() * 0.003) * 0.2;
+    blips.push({ x: st.x, z: st.z, color: '#ffd24a', edge: true, r: 6, shape: 'square' });
+  }
+  for (const id in life.npcs) { const n = life.npcs[id]; blips.push({ x: n.x, z: n.z, color: '#ffd86b', r: 2.5 }); }
   if (ctl !== player) blips.push({ x: player.pos.x, z: player.pos.z, color: '#5b8cff', shape: 'square', edge: true });
   const fl = Math.floor(performance.now() / 250) % 2;
   for (const u of police.units) blips.push({ x: u.x, z: u.z, color: fl ? '#ff3b30' : '#2f6bff', edge: false, r: 4 });
   hud.extra.blips = blips;
   hud.setStatus(state.money, police.stars, police.maxStars, police.stars > 0 && !police.seen);
-  hud.setObjective(obj);
-  hud.update(dt, ctl, traffic, place, TOD[state.tod].name);
+  hud.setObjective(obj || (story.objective() ? { text: story.objective(), color: '#ffd24a' } : null));
+  hud.setLife(life.needs, unread);
+  hud.update(dt, ctl, traffic, place, life.stamp());
   input.endFrame();
 }
 
