@@ -99,6 +99,38 @@ export class Sound {
     src.start(time, Math.random()); src.stop(time + 0.2);
   }
 
+  // 警笛：频率来回扫，音量看最近那辆警车有多远
+  siren(dist) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (!this.sirenOsc) {
+      this.sirenGain = this.ctx.createGain(); this.sirenGain.gain.value = 0;
+      const f = this.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2200;
+      this.sirenGain.connect(f).connect(this.master);
+      this.sirenOsc = this.ctx.createOscillator(); this.sirenOsc.type = 'square';
+      this.sirenOsc.frequency.value = 700;
+      const lfo = this.ctx.createOscillator(); lfo.frequency.value = 0.45;
+      const depth = this.ctx.createGain(); depth.gain.value = 320;
+      lfo.connect(depth).connect(this.sirenOsc.frequency);
+      this.sirenOsc.connect(this.sirenGain);
+      this.sirenOsc.start(); lfo.start();
+    }
+    const vol = dist < 160 ? 0.045 * Math.pow(1 - dist / 160, 1.4) : 0;
+    this.sirenGain.gain.setTargetAtTime(vol, t, 0.2);
+  }
+
+  // 收钱的“叮”
+  cash() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (const [f, d] of [[1318, 0], [1760, 0.09]]) {
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.12, t + d + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.35);
+      o.connect(g).connect(this.master); o.start(t + d); o.stop(t + d + 0.4);
+    }
+  }
+
   horn(on) {
     if (!this.ctx || on === this.hornOn) return;
     this.hornOn = on;

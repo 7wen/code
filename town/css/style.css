@@ -91,3 +91,34 @@ kbd {
   #touch button.gas { width: 92px; height: 92px; background: rgba(242, 194, 48, 0.45); }
   #touch button.on { background: rgba(255, 255, 255, 0.35); }
 }
+
+#status {
+  position: absolute; right: 16px; top: 222px; width: 200px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px;
+  text-shadow: 0 2px 3px rgba(0, 0, 0, 0.7), 0 0 1px #000;
+}
+#money { font-size: 26px; font-weight: bold; color: #8fe08a; font-variant-numeric: tabular-nums; letter-spacing: 1px; }
+#money.bump { animation: bump 0.5s; }
+@keyframes bump { 30% { transform: scale(1.18); color: #d8ffd0; } }
+#stars { font-size: 22px; letter-spacing: 2px; color: rgba(255, 255, 255, 0.18); }
+#stars span.on { color: #f7f2e6; }
+#stars.hot span.on { color: #ffd24a; }
+#stars.flash span.on { animation: blink 0.6s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0.25; } }
+#objective {
+  position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); padding: 8px 18px; border-radius: 8px;
+  background: rgba(20, 22, 26, 0.68); font-size: 17px; font-weight: bold; opacity: 0; transition: opacity 0.3s; white-space: nowrap;
+  border-left: 4px solid #ffc400;
+}
+#objective.show { opacity: 1; }
+#objective.urgent { color: #ff7a5a; }
+#busted {
+  position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  pointer-events: none; opacity: 0; transition: opacity 0.4s; background: rgba(10, 10, 14, 0.35);
+}
+#busted.show { opacity: 1; }
+#busted h2 { margin: 0; font-size: 64px; letter-spacing: 12px; color: #e8402c; text-shadow: 0 4px 0 #000, 0 0 30px rgba(0, 0, 0, 0.6); }
+#busted p { margin: 8px 0 0; font-size: 18px; text-shadow: 0 2px 3px #000; }
+@media (pointer: coarse) {
+  #status { top: 192px; width: 170px; }
+  #speedo { top: 262px; }
+}

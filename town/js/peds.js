@@ -10,7 +10,8 @@ export class Peds {
     this.circles = [];
     this.t = 0;
     const rng = (this.rng = new RNG(4242));
-    const variants = [];
+    const variants = (this.variants = []);
+    this.runners = [];
     for (let i = 0; i < 14; i++) {
       variants.push(pedGeos({ old: rng.chance(0.3), long: rng.chance(0.3), bag: rng.chance(0.3) }));
     }
@@ -60,11 +61,55 @@ export class Peds {
     return { g, body, legL, legR, x: 0, z: 0, h: 0, walk: 0, phase: 0 };
   }
 
+  // 被车撞倒
+  knock(p, dx, dz) {
+    if (p.down > 0) return false;
+    p.down = 4;
+    p.pushX = dx * 3; p.pushZ = dz * 3;
+    p.downH = Math.atan2(dx, dz);
+    return true;
+  }
+
+  // 被抢车的司机：下车往远处跑
+  addRunner(scene, M, x, z, awayX, awayZ) {
+    const p = this.make(scene, M, this.variants[(this.rng.next() * this.variants.length) | 0], 1);
+    const d = Math.hypot(x - awayX, z - awayZ) || 1;
+    Object.assign(p, { x, z, h: Math.atan2((x - awayX) / d, (z - awayZ) / d), runT: 6, life: 45 });
+    this.runners.push(p);
+  }
+
   update(dt, player) {
     this.t += dt;
     const px = player.pos.x, pz = player.pos.z, pv = Math.abs(player.v);
     const ground = this.W.ground;
+    // 逃跑的司机
+    for (let i = this.runners.length - 1; i >= 0; i--) {
+      const p = this.runners[i];
+      p.life -= dt;
+      if (p.life <= 0) { p.g.parent.remove(p.g); this.runners.splice(i, 1); continue; }
+      const sp = p.runT > 0 ? 4.6 : 0;
+      p.runT -= dt;
+      const pos = { x: p.x + Math.sin(p.h) * sp * dt, z: p.z + Math.cos(p.h) * sp * dt };
+      if (this.W.col.resolve(pos, 0.3)) p.h += 0.9;
+      p.x = pos.x; p.z = pos.z;
+      p.walk += sp * dt * 3.2;
+      const sw = sp ? Math.sin(p.walk) * 0.8 : 0;
+      p.legL.rotation.x = sw; p.legR.rotation.x = -sw;
+      p.g.position.set(p.x, ground.heightAt(p.x, p.z), p.z);
+      p.g.rotation.y = sp ? p.h : p.h + Math.sin(this.t * 4) * 0.3;
+    }
     for (const p of this.list) {
+      if (p.down > 0) {
+        p.down -= dt;
+        p.pushX *= 0.9; p.pushZ *= 0.9;
+        p.x += p.pushX * dt; p.z += p.pushZ * dt;
+        p.d = Math.max(0, Math.min(p.path.len, p.d));
+        const lie = p.down > 1 ? 1 : p.down;
+        p.g.position.set(p.x, ground.heightAt(p.x, p.z) + 0.12 * lie, p.z);
+        p.g.rotation.set(-Math.PI / 2 * lie, p.downH, 0, 'YXZ');
+        if (p.down <= 0) p.g.rotation.set(0, p.h, 0, 'XYZ');
+        continue;
+      }
       const P = p.path;
       const ux = (P.x1 - P.x0) / P.len, uz = (P.z1 - P.z0) / P.len;
       let moving = p.pause <= 0;
@@ -110,9 +155,9 @@ export class Peds {
     // 给玩家碰撞用
     const C = this.circles;
     let k = 0;
-    for (const arr of [this.list, this.dancers]) {
+    for (const arr of [this.list, this.dancers, this.runners]) {
       for (const p of arr) {
-        if (Math.abs(p.x - px) > 6 || Math.abs(p.z - pz) > 6) continue;
+        if (p.down > 0 || Math.abs(p.x - px) > 6 || Math.abs(p.z - pz) > 6) continue;
         const o = C[k] || (C[k] = { t: 1, x: 0, z: 0, r: 0.32, h: 2 });
         o.x = p.x; o.z = p.z; o.hit = false; o.ped = p;
         k++;

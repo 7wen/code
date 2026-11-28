@@ -28,6 +28,12 @@ export class Player {
     this.surface = 'road';
     this.t = 0;
     this.tailBase = 0.3;
+    this.kind = 'scooter';
+    this.maxV = MAX_SPEED;
+    this.len = 1.9; this.wid = 0.8;
+    this.fp = [0, 1.66, -0.15];
+    this.riding = true;
+    this.helmet = false;
     this.reset(W.spawn.x, W.spawn.z, W.spawn.h);
   }
 
@@ -37,6 +43,15 @@ export class Player {
     this.y = this.W.ground.heightAt(x, z);
     this.sync();
   }
+
+  // 有人骑 / 停在路边
+  setRiding(on) {
+    this.riding = on;
+    this.m.riderBare.visible = on && !this.helmet;
+    this.m.riderHelmet.visible = on && this.helmet;
+  }
+
+  circles(out) { out.push({ t: 1, x: this.pos.x, z: this.pos.z, r: 0.55, h: 1.5, owner: this }); }
 
   get forward() { return [Math.sin(this.heading), Math.cos(this.heading)]; }
 

@@ -26,6 +26,12 @@ export class Hud {
     this.big = false;
     this.lastPlace = '';
     this.map = this.renderMap();
+    this.moneyEl = document.getElementById('money');
+    this.starsEl = document.getElementById('stars');
+    this.objEl = document.getElementById('objective');
+    this.bustedEl = document.getElementById('busted');
+    this.lastMoney = null;
+    this.extra = { blips: [] };
   }
 
   renderMap() {
@@ -78,6 +84,34 @@ export class Hud {
     this.bigEl.classList.toggle('show', this.big);
   }
 
+  setStatus(money, stars, maxStars, flashing) {
+    if (money !== this.lastMoney) {
+      this.moneyEl.textContent = '¥ ' + money.toLocaleString('zh-CN');
+      if (this.lastMoney !== null) { this.moneyEl.classList.remove('bump'); void this.moneyEl.offsetWidth; this.moneyEl.classList.add('bump'); }
+      this.lastMoney = money;
+    }
+    let h = '';
+    for (let i = 0; i < maxStars; i++) h += `<span class="${i < stars ? 'on' : ''}">★</span>`;
+    if (this.starsEl.dataset.h !== h) { this.starsEl.innerHTML = h; this.starsEl.dataset.h = h; }
+    this.starsEl.classList.toggle('flash', flashing);
+    this.starsEl.classList.toggle('hot', stars > 0);
+  }
+
+  setObjective(o) {
+    const txt = o ? o.text : '';
+    if (this.objEl.textContent !== txt) this.objEl.textContent = txt;
+    this.objEl.classList.toggle('show', !!o);
+    this.objEl.classList.toggle('urgent', !!(o && o.urgent));
+  }
+
+  busted(title, msg) {
+    this.bustedEl.querySelector('h2').textContent = title;
+    this.bustedEl.querySelector('p').textContent = msg;
+    this.bustedEl.classList.add('show');
+    clearTimeout(this.bustT);
+    this.bustT = setTimeout(() => this.bustedEl.classList.remove('show'), 3200);
+  }
+
   update(dt, player, traffic, place, todName) {
     if (this.toastT > 0) {
       this.toastT -= dt;
@@ -86,7 +120,8 @@ export class Hud {
     if (place !== this.lastPlace) { this.placeEl.textContent = place; this.lastPlace = place; }
     this.timeEl.textContent = todName;
     this.drawMini(player, traffic);
-    this.drawSpeed(player);
+    this.speedC.style.visibility = player.kind === 'foot' ? 'hidden' : 'visible';
+    if (player.kind !== 'foot') this.drawSpeed(player);
     if (this.big) this.drawBig(player);
   }
 
@@ -112,6 +147,19 @@ export class Hud {
       if (Math.abs(dx) > 130 || Math.abs(dz) > 130) continue;
       const sx = cx + (dx * cos - dz * sin) * ppm, sy = cy + (dx * sin + dz * cos) * ppm;
       x.beginPath(); x.arc(sx, sy, a.small ? 1.6 : 2.4, 0, Math.PI * 2); x.fill();
+    }
+    // 标记点：任务目标、你的车、警车。超出范围的贴在圆边上
+    const R = w / 2 - 8;
+    for (const b of this.extra.blips) {
+      const dx = b.x - p.pos.x, dz = b.z - p.pos.z;
+      let sx = (dx * cos - dz * sin) * ppm, sy = (dx * sin + dz * cos) * ppm;
+      const l = Math.hypot(sx, sy);
+      if (l > R) { if (!b.edge) continue; sx *= R / l; sy *= R / l; }
+      x.fillStyle = b.color; x.strokeStyle = '#fff'; x.lineWidth = 1.5;
+      x.beginPath();
+      if (b.shape === 'square') x.rect(cx + sx - 4, cy + sy - 4, 8, 8);
+      else x.arc(cx + sx, cy + sy, b.r || 4.5, 0, Math.PI * 2);
+      x.fill(); x.stroke();
     }
     // 玩家箭头
     x.fillStyle = '#e8402c'; x.strokeStyle = '#fff'; x.lineWidth = 2;
@@ -149,14 +197,15 @@ export class Hud {
     x.clearRect(0, 0, w, w);
     x.fillStyle = 'rgba(20,22,26,0.62)';
     x.beginPath(); x.arc(cx, cy, w / 2 - 2, 0, Math.PI * 2); x.fill();
-    const a0 = Math.PI * 0.75, a1 = Math.PI * 2.25, max = 50;
+    const a0 = Math.PI * 0.75, a1 = Math.PI * 2.25, max = Math.ceil((p.maxV * 3.6) / 10) * 10;
+    const tick = max > 60 ? 20 : 10;
     x.lineWidth = 6; x.strokeStyle = 'rgba(255,255,255,0.15)';
     x.beginPath(); x.arc(cx, cy, r, a0, a1); x.stroke();
     const ak = a0 + (a1 - a0) * Math.min(1, kmh / max);
-    x.strokeStyle = kmh > 40 ? '#ff7a45' : '#7fd3ff';
+    x.strokeStyle = kmh > max * 0.82 ? '#ff7a45' : '#7fd3ff';
     x.beginPath(); x.arc(cx, cy, r, a0, ak); x.stroke();
     x.fillStyle = 'rgba(255,255,255,0.75)'; x.font = `11px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
-    for (let k = 0; k <= max; k += 10) {
+    for (let k = 0; k <= max; k += tick) {
       const a = a0 + ((a1 - a0) * k) / max;
       x.fillText(k, cx + Math.cos(a) * (r - 17), cy + Math.sin(a) * (r - 17));
     }

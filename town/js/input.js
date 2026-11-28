@@ -52,6 +52,7 @@ export class Input {
   get handbrake() { return this.down('Space'); }
   get steer() { return (this.down('KeyA', 'ArrowLeft') ? 1 : 0) - (this.down('KeyD', 'ArrowRight') ? 1 : 0); }
   get horn() { return this.down('KeyH'); }
+  get run() { return this.down('ShiftLeft', 'ShiftRight'); }
   takeDrag() {
     const d = [this.dragX, this.dragY];
     this.dragX = this.dragY = 0;

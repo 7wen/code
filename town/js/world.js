@@ -337,7 +337,7 @@ export function buildWorld(scene, M) {
       const sh = chooseShop(p, w);
       const b = addBuilding({
         ...r, front, floors: rng.weighted(p.floors), style: rng.pick(p.styles),
-        shop: sh.shop, sign: sh.sign, roof: rng.chance(p.gable) ? 'gable' : 'flat',
+        shop: sh.shop, sign: sh.sign, frontage: true, roof: rng.chance(p.gable) ? 'gable' : 'flat',
       });
       if (road && sh.shop > 0) frontProps(b, road, w);
       cur += w;

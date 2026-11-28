@@ -9,6 +9,7 @@ const TYPES = {
   truck: { len: 4.8, wid: 1.9, vmax: 8.5, small: false, w: 6 },
   trike: { len: 2.6, wid: 1.2, vmax: 6.0, small: true, w: 12 },
   ebike: { len: 1.8, wid: 0.7, vmax: 7.0, small: true, w: 24 },
+  police: { len: 4.4, wid: 1.8, vmax: 10, small: false, w: 0 },
 };
 const ROAD_W = { main: 4, street: 2.5, country: 1.2, lane: 0.6 };
 const LIGHT_CYCLE = 32;
@@ -100,6 +101,8 @@ export class Traffic {
     this.roadPool = [];
     for (const r of L.ROADS) this.roadPool.push([r, ROAD_W[r.kind] * (Math.min(r.a1, 300) - Math.max(r.a0, -300)) / 100]);
     for (let i = 0; i < count; i++) this.spawn(W.spawn.x, W.spawn.z);
+    // 两辆巡逻警车
+    for (let i = 0; i < 2; i++) this.spawn(W.spawn.x, W.spawn.z, 'police');
   }
 
   light(axis) {
@@ -108,9 +111,9 @@ export class Traffic {
     return t < 16 ? 'R' : t < 29 ? 'G' : t < 32 ? 'Y' : 'R';
   }
 
-  spawn(px, pz) {
+  spawn(px, pz, force = null, minDist = 35) {
     const rng = this.rng;
-    const type = rng.weighted(Object.entries(TYPES).map(([k, v]) => [k, v.w]));
+    const type = force || rng.weighted(Object.entries(TYPES).map(([k, v]) => [k, v.w]));
     const T = TYPES[type];
     for (let tries = 0; tries < 40; tries++) {
       const road = rng.weighted(this.roadPool);
@@ -122,10 +125,11 @@ export class Traffic {
       const dir = rng.chance(0.5) ? 1 : -1;
       const off = laneOff(road, T.small);
       const [x, z] = lanePos(road, s, dir, off);
-      if (Math.hypot(x - px, z - pz) < 35) continue;
+      if (Math.hypot(x - px, z - pz) < minDist) continue;
       if (this.list.some((o) => Math.hypot(o.x - x, o.z - z) < 14)) continue;
       let geo;
       if (type === 'car') geo = MD.sedanGeo(rng.pick(MD.CAR_COLORS));
+      else if (type === 'police') geo = MD.sedanGeo('#f4f4f2', true);
       else if (type === 'van') geo = MD.vanGeo(rng.pick(['#e8e8e6', '#c7c9cb', '#e8e8e6', '#5f86b8']));
       else if (type === 'truck') geo = MD.truckGeo();
       else if (type === 'trike') geo = MD.trikeGeo(rng.pick(['#c4241d', '#2f63a8', '#3d8a4a']));
@@ -141,8 +145,11 @@ export class Traffic {
       if (type === 'ebike' && rng.chance(0.4)) {
         mesh.add(new THREE.Mesh(this.canopyGeo, this.canopyMat), new THREE.Mesh(this.canopyPoles, this.canopyFrame));
       }
+      let bar = null;
+      if (type === 'police') { bar = MD.policeBar(); mesh.add(bar.group); }
       this.scene.add(mesh);
       const a = {
+        bar,
         type, mesh, len: T.len, wid: T.wid, vmax: T.vmax * rng.range(0.85, 1.1), small: T.small,
         road, dir, off, s, x, z, h: roadHeading(road, dir), v: T.vmax * 0.6,
         turn: null, plan: null, planI: null, lastI: null, stuck: 0, ghost: 0, honkCd: 0, blockT: 0,
@@ -152,6 +159,14 @@ export class Traffic {
       return a;
     }
     return null;
+  }
+
+  // 把一辆车从车流里拿走（被玩家抢走），并在远处补一辆
+  take(a, px, pz) {
+    const i = this.list.indexOf(a);
+    if (i >= 0) this.list.splice(i, 1);
+    this.spawn(px, pz, a.type === 'police' ? 'police' : null, 120);
+    return a;
   }
 
   place(a) {
@@ -202,7 +217,7 @@ export class Traffic {
     a.turn = T;
   }
 
-  update(dt, player, peds) {
+  update(dt, player, peds, extra = []) {
     this.t += dt;
     this.events.length = 0;
     const px = player.pos.x, pz = player.pos.z;
@@ -222,7 +237,8 @@ export class Traffic {
       };
       if (a.ghost <= 0) {
         for (const b of this.list) if (b !== a && Math.abs(b.x - a.x) < 30 && Math.abs(b.z - a.z) < 30) check(b.x, b.z, b.len, b.wid, false);
-        check(px, pz, 1.8, 0.8, true);
+        check(px, pz, player.len || 1.8, player.wid || 0.8, true);
+        for (const o of extra) if (Math.abs(o.x - a.x) < 30 && Math.abs(o.z - a.z) < 30) check(o.x, o.z, o.len, o.wid, false);
         for (const p of peds) if (Math.abs(p.x - a.x) < 12 && Math.abs(p.z - a.z) < 12) check(p.x, p.z, 0.5, 0.5, false);
         target = Math.min(target, Math.max(0, (gap - 2.0) * 0.9));
       }

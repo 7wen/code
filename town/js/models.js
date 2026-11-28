@@ -305,9 +305,14 @@ function wheelPair(mb, r, w, x, z) {
   }
 }
 
-export function sedanGeo(color) {
+export function sedanGeo(color, police = false) {
   const mb = new ModelBuilder();
   mb.box(1.76, 0.6, 4.3, color, 0, 0.64, 0);
+  if (police) {
+    // 蓝白警车：腰线蓝色色带 + 车门上的白字底板
+    mb.box(1.785, 0.16, 3.3, '#1f4fa8', 0, 0.74, -0.1);
+    mb.box(1.79, 0.05, 3.3, '#e8c23a', 0, 0.655, -0.1);
+  }
   mb.box(1.7, 0.1, 4.2, '#262626', 0, 0.37, 0);
   mb.box(1.58, 0.5, 2.25, '#25303a', 0, 1.18, -0.25);
   mb.box(1.5, 0.07, 1.85, color, 0, 1.45, -0.3);
@@ -572,4 +577,19 @@ function shadeHex(h, k) {
   const c = new THREE.Color(h);
   c.multiplyScalar(k);
   return '#' + c.getHexString();
+}
+
+// 警灯（红蓝两半，分开的材质方便闪烁）
+export function policeBar() {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.08, 0.32), new THREE.MeshStandardMaterial({ color: 0x222428, roughness: 0.5 }));
+  base.position.y = 1.52;
+  const red = new THREE.MeshStandardMaterial({ color: 0x7a1010, emissive: 0xff1a1a, emissiveIntensity: 0.1 });
+  const blue = new THREE.MeshStandardMaterial({ color: 0x10247a, emissive: 0x1a4dff, emissiveIntensity: 0.1 });
+  const l = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.11, 0.26), red);
+  const r = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.11, 0.26), blue);
+  l.position.set(0.28, 1.6, 0); r.position.set(-0.28, 1.6, 0);
+  g.add(base, l, r);
+  g.position.z = -0.3;
+  return { group: g, red, blue };
 }

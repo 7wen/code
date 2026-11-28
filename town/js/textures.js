@@ -669,6 +669,7 @@ const SIGNS = [
   ['汽车修理', '#1f5fa8', '#ffffff', '钣金 喷漆 保养'],
   ['轮胎 补胎', '#1a1a1a', '#ffd93b', '24小时'],
 ];
+export const SIGN_NAMES = SIGNS.map((s) => s[0]);
 export const SIGN = {
   COMMON_COUNT: 31,
   MARKET: 31, SCHOOL: 32, STUDY: 33, PLAZA: 34, TRAFFIC: 35, GOV: 36, FARM: 37, AUTO: 38, TYRE: 39,
