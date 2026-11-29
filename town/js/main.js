@@ -9,6 +9,7 @@ import { Jobs, marker, segDist } from './jobs.js';
 import { Life, isOpen, HOURS } from './life.js';
 import { Story } from './story.js';
 import { UI } from './ui.js';
+import { Home } from './home.js';
 import { pickupDialog, dropDialog, Courier } from './gigs.js';
 import { Traffic } from './traffic.js';
 import { Peds } from './peds.js';
@@ -70,7 +71,7 @@ const TOD = [
 const state = { tod: 0, todFrom: TOD[0], todT: 1, camMode: 0, started: false, shake: 0, yawOff: 0, pitchOff: 0, helpOn: true };
 let M, W, player, traffic, peds, hud, input, sound, hero, police, jobs, ctl;
 const owned = [];   // 抢来的车
-let life, story, ui, storyMarker, courier, ctx;
+let life, story, ui, storyMarker, courier, ctx, home;
 const flags = {};
 const messages = [];
 let unread = 0;
@@ -173,12 +174,12 @@ function updateCamera(dt) {
   } else {
     camera.up.set(0, 1, 0);
     camera.near = 0.25;
-    const dist = mode.dist * K[0] * (1 + (sp / p.maxV) * 0.22);
+    const dist = mode.dist * K[0] * (1 + (sp / p.maxV) * 0.22) * (state.indoor ? 0.8 : 1);
     const ch = mode.h * K[1] + state.pitchOff * 3;
     _v1.set(p.pos.x - fx * dist * Math.cos(state.pitchOff * 0.5), p.y + ch, p.pos.z - fz * dist * Math.cos(state.pitchOff * 0.5));
     // 防止相机钻进楼里
     _v2.set(p.pos.x, p.y + 1.5, p.pos.z);
-    const steps = 10;
+    const steps = state.indoor ? 24 : 10;
     let ok = 1;
     for (let i = 1; i <= steps; i++) {
       const t = i / steps;
@@ -186,11 +187,17 @@ function updateCamera(dt) {
       if (W.col.blocked(x, z, y)) { ok = (i - 1) / steps; break; }
     }
     if (ok < 1) {
-      // 被楼挡住：拉近一些并抬高，从头顶上看过去
-      const f = Math.max(2.6 / dist, ok);
-      _v1.lerpVectors(_v2, _v1, f);
-      _v1.y += (1 - f) * 2.5;
+      if (state.indoor) {
+        // 屋里地方小：贴着墙拉近到肩膀后面，不往上抬
+        _v1.lerpVectors(_v2, _v1, Math.max(0.12, ok - 0.05));
+      } else {
+        // 被楼挡住：拉近一些并抬高，从头顶上看过去
+        const f = Math.max(2.6 / dist, ok);
+        _v1.lerpVectors(_v2, _v1, f);
+        _v1.y += (1 - f) * 2.5;
+      }
     }
+    if (state.indoor) _v1.y = Math.min(_v1.y, home.origin.y + 2.5);
     if (!camInit) { camPos.copy(_v1); camInit = true; }
     camPos.x = damp(camPos.x, _v1.x, 7, dt);
     camPos.z = damp(camPos.z, _v1.z, 7, dt);
@@ -199,6 +206,8 @@ function updateCamera(dt) {
     camLook.set(p.pos.x + Math.sin(p.heading) * 2.2, p.y + mode.look * K[2], p.pos.z + Math.cos(p.heading) * 2.2);
     camera.position.copy(camPos);
     camera.lookAt(camLook);
+    // 屋里镜头贴得太近时把自己藏起来，免得满屏都是后脑勺
+    if (ctl === hero) hero.g.visible = !(state.indoor && Math.hypot(camPos.x - hero.pos.x, camPos.z - hero.pos.z) < 0.9);
   }
   if (state.shake > 0) {
     state.shake = Math.max(0, state.shake - dt * 1.5);
@@ -227,6 +236,9 @@ function init() {
   life = new Life(scene, M, W);
   ui = new UI();
   courier = new Courier(scene, W);
+  home = new Home(scene, M, W, life);
+  life.npcs.mom = home.mom;
+  life.spots.push(...home.spots);
   storyMarker = marker(0xffd24a);
   scene.add(storyMarker);
   input = new Input(canvas);
@@ -263,10 +275,11 @@ function init() {
     canvas.focus();
     if (!fresh && loadGame()) {
       // 读档：在家门口醒来，小电驴停在旁边
+      // 读档：在家里醒来，小电驴停在门口
       const H = life.places.home;
       player.reset(H.x + Math.cos(H.h) * 2.5, H.z - Math.sin(H.h) * 2.5, H.h + Math.PI / 2);
       exitVehicle(true);
-      hero.place(H.x, H.z, H.h);
+      enterHome(true);
       applyTOD(...todAt(life.hour));
       hud.toast(`${life.stamp()}　${story.objective() || '随便逛逛吧'}`);
     } else {
@@ -284,7 +297,7 @@ function init() {
   // 调试用：瞬移、快进模拟
   window.__town = {
     scene, camera, player, traffic, peds, W, M, state, setTOD, renderer, police, jobs, owned, life, story, ui, flags, messages,
-    get courier() { return courier; }, get hud() { return hud; },
+    get courier() { return courier; }, get hud() { return hud; }, get home() { return home; },
     get ctl() { return ctl; }, get hero() { return hero; },
     teleport(x, z, h) {
       if (ctl === player) player.reset(x, z, h);
@@ -433,6 +446,7 @@ function busted() {
   jobs.cancel();
   exitVehicle(true);
   hero.place(STATION.x, STATION.z, STATION.h);
+  state.indoor = false;
   camInit = false;
   hud.busted('被抓了', `罚款 ¥${fine}，在派出所写了份检讨。小电驴还停在原地。`);
 }
@@ -456,7 +470,9 @@ function closedText(kind) {
 
 function spotPrompt(s) {
   if (!isOpen(s.kind, life.hour)) return `「${s.name}」${closedText(s.kind)}`;
-  return s.kind === 'home' ? '按 E 回家' : `按 E 进「${s.name}」`;
+  if (s.kind === 'home') return '按 E 进屋';
+  if (s.indoor) return `按 E ${{ door: '出门', table: '吃饭', bed: '睡觉 / 存档' }[s.kind]}`;
+  return `按 E 进「${s.name}」`;
 }
 
 function buy(price, text, fn) {
@@ -467,6 +483,24 @@ function buy(price, text, fn) {
     hud.toast(text);
     saveGame();
   };
+}
+
+// 进屋 / 出门
+function enterHome(wake = false) {
+  exitVehicle(true);
+  const e = wake ? { x: home.spots[2].x - 0.8, z: home.spots[2].z + 0.6, h: Math.PI } : home.entry;
+  hero.place(e.x, e.z, e.h);
+  hero.g.visible = true;
+  ctl = hero;
+  state.indoor = true;
+  home.placeMom();
+  camInit = false;
+}
+function leaveHome() {
+  const H = life.places.home;
+  hero.place(H.x + Math.sin(H.h) * 1.2, H.z + Math.cos(H.h) * 1.2, H.h);
+  state.indoor = false;
+  camInit = false;
 }
 
 function openSpot(s) {
@@ -509,13 +543,22 @@ function openSpot(s) {
           fn: () => { hud.toast(courier.start(s), 3.5); } }];
     ui.menu(s.name, '站长：缺人手，按件算钱，随时来。', items);
   } else if (s.kind === 'home') {
+    enterHome();
+  } else if (s.kind === 'door') {
+    leaveHome();
+  } else if (s.kind === 'table') {
     const dinner = h >= 17 && h < 20 && flags.dinnerDay !== life.day;
-    const sleepy = h >= 21 || h < 6 || N.energy < 35;
-    ui.menu('家', `${life.stamp()}　精力 ${Math.round(N.energy)}　饱腹 ${Math.round(N.hunger)}`, [
+    ui.menu('饭桌', `${life.clock()}　饱腹 ${Math.round(N.hunger)}`, [
       { text: '吃妈做的饭', sub: dinner ? '免费　饱腹 +60　心情 +6' : flags.dinnerDay === life.day ? '今天已经吃过了' : '饭点是晚上五点到八点', disabled: !dinner,
-        fn: () => { flags.dinnerDay = life.day; life.add('hunger', 60); life.add('mood', 6); life.advance(30); hud.toast('红烧肉，还是那个味'); saveGame(); } },
+        fn: () => { flags.dinnerDay = life.day; life.add('hunger', 60); life.add('mood', 6); life.advance(30); hud.toast(['红烧肉，还是那个味', '番茄炒蛋配米饭，吃了两大碗', '妈又往你碗里夹了块排骨'][life.day % 3]); saveGame(); } },
+      { text: '嗑会儿瓜子看电视', sub: '30 分钟　心情 +5', fn: () => { life.advance(30); life.add('mood', 5); hud.toast('电视里在放抗日剧'); } },
+    ]);
+  } else if (s.kind === 'bed') {
+    const sleepy = h >= 21 || h < 6 || N.energy < 35;
+    ui.menu('我的小屋', `${life.stamp()}　精力 ${Math.round(N.energy)}`, [
       { text: '睡觉', sub: sleepy ? '睡到早上七点，精力回满，自动存档' : '现在还不困', disabled: !sleepy,
         fn: () => { life.sleepUntil(7); applyTOD(...todAt(life.hour)); saveGame(); hud.toast(`${life.stamp()}　新的一天`); } },
+      { text: '躺一会儿', sub: '1 小时　精力 +15', fn: () => { life.advance(60); life.add('energy', 15); applyTOD(...todAt(life.hour)); hud.toast('眯了一小时'); } },
       { text: '存档', sub: '把今天的进度记下来', fn: () => { saveGame(); hud.toast('已存档'); } },
     ]);
   }
@@ -556,6 +599,7 @@ function raid() {
   state.money -= fine;
   exitVehicle(true);
   hero.place(STATION.x, STATION.z, STATION.h);
+  state.indoor = false;
   life.sleepUntil(9);
   life.add('mood', -30);
   applyTOD(...todAt(life.hour));
@@ -574,8 +618,7 @@ function passOut() {
     life.needs.energy = 65;
     state.money = Math.max(0, state.money - 50);
     exitVehicle(true);
-    const H = life.places.home;
-    hero.place(H.x, H.z, H.h);
+    enterHome(true);
     applyTOD(...todAt(life.hour));
     msg('妈', '你昨晚怎么回事？以后累了就回家睡！');
     saveGame();
@@ -644,6 +687,14 @@ function needWarning(k) {
   sound.alert();
 }
 let todT = 0, saveT = 0;
+// 在屋里时，小地图、导航都按家门口算
+function focusF() {
+  if (!state.indoor) return ctl;
+  const H = life.places.home;
+  return { pos: { x: H.x, z: H.z }, heading: ctl.heading, v: 0, kind: 'foot', maxV: 6, odo: 0, wid: 0.6 };
+}
+const npcMapPos = (n) => (n.indoor ? { x: life.places.home.x, z: life.places.home.z, name: n.name } : n);
+
 // ---------------- 地图 / 导航 ----------------
 let routeT = 0;
 function missionTarget() {
@@ -654,15 +705,17 @@ function missionTarget() {
   return null;
 }
 function gpsRoute(tx, tz) {
-  const pts = [{ x: ctl.pos.x, z: ctl.pos.z }];
-  if (Math.hypot(tx - ctl.pos.x, tz - ctl.pos.z) > 25) pts.push(...police.route(ctl.pos.x, ctl.pos.z, tx, tz));
+  const F = focusF();
+  const pts = [{ x: F.pos.x, z: F.pos.z }];
+  if (Math.hypot(tx - F.pos.x, tz - F.pos.z) > 25) pts.push(...police.route(F.pos.x, F.pos.z, tx, tz));
   pts.push({ x: tx, z: tz });
   return pts;
 }
 function updateRoutes(dt) {
   routeT -= dt;
-  if (state.waypoint && Math.hypot(state.waypoint.x - ctl.pos.x, state.waypoint.z - ctl.pos.z) < 10) { state.waypoint = null; hud.toast('到达导航点'); routeT = 0; }
-  if (routeT > 0) { if (hud.routes) for (const r of hud.routes) r.pts[0] = { x: ctl.pos.x, z: ctl.pos.z }; return; }
+  const F = focusF();
+  if (state.waypoint && Math.hypot(state.waypoint.x - F.pos.x, state.waypoint.z - F.pos.z) < 10) { state.waypoint = null; hud.toast('到达导航点'); routeT = 0; }
+  if (routeT > 0) { if (hud.routes) for (const r of hud.routes) r.pts[0] = { x: F.pos.x, z: F.pos.z }; return; }
   routeT = 0.5;
   const routes = [];
   const m = missionTarget();
@@ -682,7 +735,7 @@ function mapData() {
   if (jo) rows.push(`<div class="row"><b>正在干的活</b>${jo.text}</div>`);
   rows.push(`<div class="row"><b>导航</b>${state.waypoint ? `导航点距离 ${Math.round(Math.hypot(state.waypoint.x - ctl.pos.x, state.waypoint.z - ctl.pos.z))} 米（紫线）` : '点地图任意位置设置导航点'}</div>`);
   return {
-    player: ctl, npcs: Object.values(life.npcs), targets, police: police.units,
+    player: focusF(), npcs: Object.values(life.npcs).filter((n) => !n.away).map(npcMapPos), targets, police: police.units,
     scooter: ctl !== player ? player.pos : null,
     info: `<h2>青石镇</h2><div class="meta">${life.stamp()}　·　¥${state.money}　·　${place}</div>${rows.join('')}`,
   };
@@ -720,6 +773,7 @@ function lifeStep(dt) {
   prevPos.x = ctl.pos.x; prevPos.z = ctl.pos.z;
 
   life.update(dt, ctl);
+  home.update(dt);
 
   // 附近能互动的
   // 不下车也能说话、进店（交接任务）：车停稳就行
@@ -767,7 +821,7 @@ function step(dt) {
   if (active && lifeStep(dt)) {
     // 界面打开时暂停，只刷新镜头和 HUD
     updateCamera(dt);
-    hud.update(0, ctl, traffic, place, life.stamp());
+    hud.update(0, focusF(), traffic, place, life.stamp());
     input.endFrame();
     return;
   }
@@ -781,7 +835,7 @@ function step(dt) {
     if (input.pressed('KeyG') && ctl === player) { player.helmet = !player.helmet; player.setRiding(true); hud.toast(player.helmet ? '头盔：戴上了' : '头盔：摘了，吹吹风'); }
     if (input.pressed('KeyR')) {
       if (police.stars > 0) hud.toast('正被通缉，没法回去');
-      else { exitVehicle(true); player.reset(W.spawn.x, W.spawn.z, W.spawn.h); enter({ kind: 'scooter' }); hud.toast('回到人民路'); }
+      else { exitVehicle(true); state.indoor = false; player.reset(W.spawn.x, W.spawn.z, W.spawn.h); enter({ kind: 'scooter' }); hud.toast('回到人民路'); }
     }
     // 刚用 M 关掉地图的那一下不要再打开
     if (input.pressed('KeyM') && !(performance.now() - (hud.closedAt || 0) < 300)) hud.toggleBig();
@@ -907,7 +961,7 @@ function step(dt) {
 
   // HUD
   placeT -= dt;
-  if (placeT <= 0) { place = placeName(ctl.pos.x, ctl.pos.z); placeT = 0.25; }
+  if (placeT <= 0) { place = state.indoor ? '家里' : placeName(ctl.pos.x, ctl.pos.z); placeT = 0.25; }
   updateRoutes(dt);
   const blips = [];
   if (state.waypoint) blips.push({ x: state.waypoint.x, z: state.waypoint.z, color: '#c86bff', edge: true, r: 6 });
@@ -921,7 +975,7 @@ function step(dt) {
     storyMarker.userData.arrow.position.y = 3.3 + Math.sin(performance.now() * 0.003) * 0.2;
     blips.push({ x: st.x, z: st.z, color: '#ffd24a', edge: true, r: 6, shape: 'square' });
   }
-  for (const id in life.npcs) { const n = life.npcs[id]; blips.push({ x: n.x, z: n.z, color: '#ffd86b', r: 2.5 }); }
+  for (const id in life.npcs) { const n = npcMapPos(life.npcs[id]); blips.push({ x: n.x, z: n.z, color: '#ffd86b', r: 2.5 }); }
   // 需求低的时候，把最近能解决的地方闪着标出来
   const blink = Math.floor(performance.now() / 400) % 2 === 0;
   for (const k of ['hunger', 'energy', 'mood']) {
@@ -936,7 +990,7 @@ function step(dt) {
   hud.setStatus(state.money, police.stars, police.maxStars, police.stars > 0 && !police.seen);
   hud.setObjective(obj || (story.objective() ? { text: story.objective(), color: '#ffd24a' } : null));
   hud.setLife(life.needs, unread);
-  hud.update(dt, ctl, traffic, place, life.stamp());
+  hud.update(dt, focusF(), traffic, place, life.stamp());
   input.endFrame();
 }
 

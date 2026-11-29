@@ -205,6 +205,7 @@ export class Hud {
     // 店铺
     const big = this.zoom > 2.6;
     if (this.pois) for (const sp of this.pois) {
+      if (!POI[sp.kind]) continue;
       const [sx, sy] = this.w2s(sp.x, sp.z);
       if (sx < -20 || sy < -20 || sx > W + 20 || sy > H + 20) continue;
       const open = this.poiOpen(sp);

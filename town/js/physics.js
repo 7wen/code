@@ -125,8 +125,9 @@ export class Ground {
   }
   heightAt(x, z) {
     const a = this.grid.get(this._key(Math.floor(x / this.cell), Math.floor(z / this.cell)));
-    let h = 0;
+    // 没有台面就是地面 0；有台面取最高的（屋里的地板在地下，是负数）
+    let h = -Infinity;
     if (a) for (const o of a) if (x >= o.x0 && x <= o.x1 && z >= o.z0 && z <= o.z1 && o.h > h) h = o.h;
-    return h;
+    return h === -Infinity ? 0 : h;
   }
 }

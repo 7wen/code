@@ -16,7 +16,7 @@ export function frontPoint(b, out = 1.6) {
 const KIND_BY_SIGN = { 0: 'shop', 24: 'shop', 6: 'shop', 14: 'netcafe', 15: 'pool', 7: 'barber', 10: 'express' };
 for (const s of SIGN.EATERY) KIND_BY_SIGN[s] = 'eat';
 // 营业时间（小时，超过 24 表示开到第二天凌晨）
-export const HOURS = { eat: [6, 22], shop: [7, 23], netcafe: [0, 24], pool: [10, 27], barber: [9, 20], home: [0, 24], express: [8, 20] };
+export const HOURS = { eat: [6, 22], shop: [7, 23], netcafe: [0, 24], pool: [10, 27], barber: [9, 20], home: [0, 24], express: [8, 20], door: [0, 24], table: [0, 24], bed: [0, 24] };
 export function isOpen(kind, hour) {
   const [a, b] = HOURS[kind];
   return b > 24 ? hour >= a || hour < b - 24 : hour >= a && hour < b;
@@ -65,7 +65,7 @@ function spotSign(name, kind) {
   x.textAlign = 'left';
   x.font = `bold 38px ${FONT}`; x.fillText(name, x0 + 104, 50);
   x.font = `26px ${FONT}`; x.fillStyle = 'rgba(255,255,255,0.75)';
-  x.fillText(kind === 'home' ? '回家：吃饭 / 睡觉 / 存档' : kind === 'express' ? `营业 ${hoursText(kind)}　按 E 领件派送` : `营业 ${hoursText(kind)}　按 E 进店`, x0 + 104, 90);
+  x.fillText(kind === 'home' ? '按 E 进屋' : kind === 'express' ? `营业 ${hoursText(kind)}　按 E 领件派送` : `营业 ${hoursText(kind)}　按 E 进店`, x0 + 104, 90);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false }));
@@ -135,7 +135,6 @@ export class Life {
 
     // 熟人
     const npcDefs = [
-      ['mom', '妈', 'home', { top: '#8a5a7a', pants: '#3a3a40', old: true }, 2.2],
       ['aqiang', '阿强', 'aqiang', { top: '#2f4f6f', pants: '#2b2b2b' }, 1.2],
       ['laowang', '老王', 'laowang', { top: '#d9d4c8', pants: '#3a3a40', old: true }, 1.6],
       ['xiaofang', '小芳', 'xiaofang', { top: '#e48fb0', pants: '#2f3b55', long: true }, 1.2],
@@ -233,6 +232,8 @@ export class Life {
     for (const id in this.npcs) { const p = this.npcs[id]; const d = Math.hypot(p.x - x, p.z - z); if (d < nd) { nd = d; npc = p; } }
     let spot = null, sd = 2.6 + pad;
     for (const s of this.spots) { const d = Math.hypot(s.x - x, s.z - z); if (d < sd) { sd = d; spot = s; } }
+    // 人和店都在旁边时，按 E 给离得近的那个
+    if (npc && spot) { if (nd <= sd) spot = null; else npc = null; }
     return { npc, spot };
   }
 
