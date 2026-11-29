@@ -131,6 +131,18 @@ export class Sound {
     }
   }
 
+  // 需求提醒：轻轻两声
+  alert() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (const [f, d] of [[660, 0], [520, 0.16]]) {
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.type = 'triangle'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.09, t + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.3);
+      o.connect(g).connect(this.master); o.start(t + d); o.stop(t + d + 0.35);
+    }
+  }
+
   horn(on) {
     if (!this.ctx || on === this.hornOn) return;
     this.hornOn = on;

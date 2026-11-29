@@ -220,3 +220,5 @@ body.ui-open #help, body.ui-open #objective, body.ui-open #prompt { opacity: 0; 
 
 #fps { font-size: 11px; opacity: 0.45; margin-top: 2px; font-variant-numeric: tabular-nums; }
 #fps.bad { opacity: 1; color: #ff9a6b; }
+
+#toast.warn { background: rgba(120, 40, 20, 0.85); border: 1px solid #ff9a6b; max-width: min(620px, calc(100% - 32px)); white-space: normal; text-align: center; }

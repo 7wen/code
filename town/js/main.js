@@ -238,6 +238,7 @@ function init() {
     msg, toast: (t) => hud.toast(t), jobsDone: () => jobs.done, save: saveGame,
   };
   story = new Story(ctx);
+  hud.setPOIs(life.spots, (sp) => isOpen(sp.kind, life.hour));
   const saved = hasSave();
   if (saved) document.getElementById('goBtn').textContent = '继续上次的日子';
   document.getElementById('newBtn').hidden = !saved;
@@ -594,6 +595,38 @@ function todAt(h) {
 }
 
 const inside = {};
+const warned = {};
+
+// 最近的、开着门的某类店
+function nearestSpot(kinds) {
+  let best = null, bd = 1e9;
+  for (const sp of life.spots) {
+    if (!kinds.includes(sp.kind) || !isOpen(sp.kind, life.hour)) continue;
+    const d = Math.hypot(sp.x - ctl.pos.x, sp.z - ctl.pos.z);
+    if (d < bd) { bd = d; best = sp; }
+  }
+  return best ? { sp: best, d: Math.round(bd) } : null;
+}
+
+// 现在该去哪儿解决这个需求
+function needTarget(k) {
+  const h = life.hour;
+  if (k === 'hunger') return nearestSpot(['eat']) || nearestSpot(['shop']);
+  if (k === 'energy') return (h >= 21 || h < 6) ? nearestSpot(['home']) : nearestSpot(['shop']) || nearestSpot(['home']);
+  return nearestSpot(['netcafe', 'pool', 'eat']);
+}
+
+function needWarning(k) {
+  const t = needTarget(k);
+  const where = t ? `最近的「${t.sp.name}」${t.d} 米，小地图上闪的那个` : '';
+  const text = {
+    hunger: `肚子饿了，去吃点东西吧。${where}`,
+    energy: (life.hour >= 21 || life.hour < 6) ? `困了，回家睡觉吧。${where}` : `没精神了，买罐红牛提提神，或者回家歇着。${where}`,
+    mood: `心情有点差，去网咖、打台球，或者吃顿好的。${where}`,
+  }[k];
+  hud.toast(text, 5, true);
+  sound.alert();
+}
 let todT = 0, saveT = 0;
 // 每帧的生活逻辑；返回 true 表示游戏暂停（界面打开着）
 function lifeStep(dt) {
@@ -642,6 +675,13 @@ function lifeStep(dt) {
     else if (near.spot) openSpot(near.spot);
   }
   if (state.started && input.pressed('KeyP')) openPhone();
+
+  // 需求低于 20% 时提醒一次（回到 30% 以上才会再提醒）
+  for (const k of ['hunger', 'energy', 'mood']) {
+    const v = life.needs[k];
+    if (v < 20 && !warned[k]) { warned[k] = true; needWarning(k); }
+    else if (v > 30) warned[k] = false;
+  }
 
   // 撑不住了
   if (life.needs.energy <= 0) passOut();
@@ -773,6 +813,13 @@ function step(dt) {
     blips.push({ x: st.x, z: st.z, color: '#ffd24a', edge: true, r: 6, shape: 'square' });
   }
   for (const id in life.npcs) { const n = life.npcs[id]; blips.push({ x: n.x, z: n.z, color: '#ffd86b', r: 2.5 }); }
+  // 需求低的时候，把最近能解决的地方闪着标出来
+  const blink = Math.floor(performance.now() / 400) % 2 === 0;
+  for (const k of ['hunger', 'energy', 'mood']) {
+    if (life.needs[k] >= 20) continue;
+    const t = needTarget(k);
+    if (t && blink) blips.push({ x: t.sp.x, z: t.sp.z, color: { hunger: '#ff7a2f', energy: '#5bb8ff', mood: '#ff7aa8' }[k], edge: true, r: 8 });
+  }
   if (ctl !== player) blips.push({ x: player.pos.x, z: player.pos.z, color: '#5b8cff', shape: 'square', edge: true });
   const fl = Math.floor(performance.now() / 250) % 2;
   for (const u of police.units) blips.push({ x: u.x, z: u.z, color: fl ? '#ff3b30' : '#2f6bff', edge: false, r: 4 });

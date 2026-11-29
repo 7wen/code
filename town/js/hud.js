@@ -10,6 +10,15 @@ const COLORS = {
   slab: '#d8d2c4', yard: '#cfc8b8', building: '#a59c8b', buildingEdge: '#8a8272', road: '#fbfaf6', main: '#f5d27a', river: '#7fb0c2', strip: '#d8d2c4', plaza: '#e6dcc6', market: '#9db7d1', track: '#c7705f',
 };
 
+export const POI = {
+  eat: { ch: '饭', color: '#ff7a2f', name: '饭店' },
+  shop: { ch: '超', color: '#2fa35a', name: '超市' },
+  netcafe: { ch: '网', color: '#3d7fd9', name: '网咖' },
+  pool: { ch: '台', color: '#8e4fc2', name: '台球' },
+  barber: { ch: '理', color: '#e0609c', name: '理发' },
+  home: { ch: '家', color: '#e0a800', name: '家' },
+};
+
 export class Hud {
   constructor(W) {
     this.W = W;
@@ -73,10 +82,26 @@ export class Hud {
     return c;
   }
 
-  toast(msg) {
+  toast(msg, dur = 1.6, warn = false) {
     this.toastEl.textContent = msg;
     this.toastEl.classList.add('show');
-    this.toastT = 1.6;
+    this.toastEl.classList.toggle('warn', warn);
+    this.toastT = dur;
+  }
+
+  // 地图上的店铺图标
+  setPOIs(spots, isOpenFn) { this.pois = spots; this.poiOpen = isOpenFn; }
+
+  poi(x, sx, sy, s, size, alpha = 1) {
+    const st = POI[s.kind];
+    if (!st) return;
+    x.globalAlpha = alpha;
+    x.fillStyle = st.color; x.strokeStyle = '#fff'; x.lineWidth = 1.5;
+    x.beginPath(); x.arc(sx, sy, size, 0, Math.PI * 2); x.fill(); x.stroke();
+    x.fillStyle = '#fff'; x.font = `bold ${Math.round(size * 1.3)}px ${FONT}`;
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText(st.ch, sx, sy + 0.5);
+    x.globalAlpha = 1;
   }
 
   toggleBig() {
@@ -162,8 +187,18 @@ export class Hud {
       const sx = cx + (dx * cos - dz * sin) * ppm, sy = cy + (dx * sin + dz * cos) * ppm;
       x.beginPath(); x.arc(sx, sy, a.small ? 1.6 : 2.4, 0, Math.PI * 2); x.fill();
     }
-    // 标记点：任务目标、你的车、警车。超出范围的贴在圆边上
     const R = w / 2 - 8;
+    // 店铺图标（关门的半透明）
+    if (this.pois) {
+      for (const sp of this.pois) {
+        const dx = sp.x - p.pos.x, dz = sp.z - p.pos.z;
+        if (Math.abs(dx) > 130 || Math.abs(dz) > 130) continue;
+        const sx = (dx * cos - dz * sin) * ppm, sy = (dx * sin + dz * cos) * ppm;
+        if (Math.hypot(sx, sy) > R - 4) continue;
+        this.poi(x, cx + sx, cy + sy, sp, sp.kind === 'home' ? 9 : 8, this.poiOpen(sp) ? 1 : 0.4);
+      }
+    }
+    // 标记点：任务目标、你的车、警车。超出范围的贴在圆边上
     for (const b of this.extra.blips) {
       const dx = b.x - p.pos.x, dz = b.z - p.pos.z;
       let sx = (dx * cos - dz * sin) * ppm, sy = (dx * sin + dz * cos) * ppm;
@@ -194,6 +229,16 @@ export class Hud {
     const c = this.bigC, x = c.getContext('2d');
     const s = c.width / (HALF * 2 * S);
     x.drawImage(this.map, 0, 0, c.width, c.height);
+    if (this.pois) for (const sp of this.pois) this.poi(x, (sp.x + HALF) * S * s, (sp.z + HALF) * S * s, sp, sp.kind === 'home' ? 9 : 7, this.poiOpen(sp) ? 1 : 0.45);
+    // 图例
+    const kinds = Object.keys(POI);
+    x.fillStyle = 'rgba(20,22,26,0.72)';
+    x.fillRect(8, c.height - 34, kinds.length * 66 + 8, 26);
+    kinds.forEach((k, i) => {
+      this.poi(x, 24 + i * 66, c.height - 21, { kind: k }, 8);
+      x.fillStyle = '#fff'; x.font = `12px ${FONT}`; x.textAlign = 'left'; x.textBaseline = 'middle';
+      x.fillText(POI[k].name, 36 + i * 66, c.height - 21);
+    });
     const px = (p.pos.x + HALF) * S * s, pz = (p.pos.z + HALF) * S * s;
     x.save();
     x.translate(px, pz);
