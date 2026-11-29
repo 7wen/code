@@ -241,6 +241,12 @@ function init() {
   };
   story = new Story(ctx);
   hud.setPOIs(life.spots, (sp) => isOpen(sp.kind, life.hour));
+  hud.mapData = mapData;
+  hud.onWaypoint = (x, z, r) => {
+    if (x === null || (state.waypoint && Math.hypot(x - state.waypoint.x, z - state.waypoint.z) < Math.max(r, 6))) { state.waypoint = null; return; }
+    state.waypoint = { x, z };
+    routeT = 0;
+  };
   const saved = hasSave();
   if (saved) document.getElementById('goBtn').textContent = '继续上次的日子';
   document.getElementById('newBtn').hidden = !saved;
@@ -278,7 +284,7 @@ function init() {
   // 调试用：瞬移、快进模拟
   window.__town = {
     scene, camera, player, traffic, peds, W, M, state, setTOD, renderer, police, jobs, owned, life, story, ui, flags, messages,
-    get courier() { return courier; },
+    get courier() { return courier; }, get hud() { return hud; },
     get ctl() { return ctl; }, get hero() { return hero; },
     teleport(x, z, h) {
       if (ctl === player) player.reset(x, z, h);
@@ -638,9 +644,53 @@ function needWarning(k) {
   sound.alert();
 }
 let todT = 0, saveT = 0;
+// ---------------- 地图 / 导航 ----------------
+let routeT = 0;
+function missionTarget() {
+  const o = jobs.objective() || courier.objective(ctl);
+  if (o && o.target) return { x: o.target.x, z: o.target.z, color: o.color, label: o.text };
+  const st = story.target() && life.places[story.target()];
+  if (st) return { x: st.x, z: st.z, color: '#ffd24a', label: `${story.title}：${life.places[story.target()].name}` };
+  return null;
+}
+function gpsRoute(tx, tz) {
+  const pts = [{ x: ctl.pos.x, z: ctl.pos.z }];
+  if (Math.hypot(tx - ctl.pos.x, tz - ctl.pos.z) > 25) pts.push(...police.route(ctl.pos.x, ctl.pos.z, tx, tz));
+  pts.push({ x: tx, z: tz });
+  return pts;
+}
+function updateRoutes(dt) {
+  routeT -= dt;
+  if (state.waypoint && Math.hypot(state.waypoint.x - ctl.pos.x, state.waypoint.z - ctl.pos.z) < 10) { state.waypoint = null; hud.toast('到达导航点'); routeT = 0; }
+  if (routeT > 0) { if (hud.routes) for (const r of hud.routes) r.pts[0] = { x: ctl.pos.x, z: ctl.pos.z }; return; }
+  routeT = 0.5;
+  const routes = [];
+  const m = missionTarget();
+  if (m) routes.push({ pts: gpsRoute(m.x, m.z), color: '#ffd24a' });
+  if (state.waypoint) routes.push({ pts: gpsRoute(state.waypoint.x, state.waypoint.z), color: '#c86bff' });
+  hud.routes = routes;
+}
+function mapData() {
+  const targets = [];
+  const m = missionTarget();
+  if (m) targets.push(m);
+  for (const b of courier.blips()) targets.push({ x: b.x, z: b.z, color: '#ff9f43' });
+  if (state.waypoint) targets.push({ x: state.waypoint.x, z: state.waypoint.z, color: '#c86bff', label: '导航点' });
+  const rows = [];
+  if (story.objective()) rows.push(`<div class="row"><b>${story.title}</b>${story.objective()}</div>`);
+  const jo = jobs.objective() || courier.objective(ctl);
+  if (jo) rows.push(`<div class="row"><b>正在干的活</b>${jo.text}</div>`);
+  rows.push(`<div class="row"><b>导航</b>${state.waypoint ? `导航点距离 ${Math.round(Math.hypot(state.waypoint.x - ctl.pos.x, state.waypoint.z - ctl.pos.z))} 米（紫线）` : '点地图任意位置设置导航点'}</div>`);
+  return {
+    player: ctl, npcs: Object.values(life.npcs), targets, police: police.units,
+    scooter: ctl !== player ? player.pos : null,
+    info: `<h2>青石镇</h2><div class="meta">${life.stamp()}　·　¥${state.money}　·　${place}</div>${rows.join('')}`,
+  };
+}
+
 // 每帧的生活逻辑；返回 true 表示游戏暂停（界面打开着）
 function lifeStep(dt) {
-  if (ui.open) { ui.prompt(''); return true; }
+  if (ui.open || hud.mapOpen) { ui.prompt(''); return true; }
   // 一秒钟 = 镇上一分钟
   const newDay = life.advance(dt, ctl === hero && input.run && Math.abs(hero.v) > 3);
   if (newDay) { flags.momDay = null; }
@@ -657,11 +707,14 @@ function lifeStep(dt) {
   }
 
   // 到达剧情地点
+  let storyWait = null;
   for (const id in life.places) {
     const P = life.places[id];
     const jump = Math.hypot(ctl.pos.x - prevPos.x, ctl.pos.z - prevPos.z) > 5;
     const inn = segDist(jump ? ctl.pos.x : prevPos.x, jump ? ctl.pos.z : prevPos.z, ctl.pos.x, ctl.pos.z, P.x, P.z) < 3.6 + (ctl.wid || 0.6) / 2;
-    if (inn && !inside[id]) story.event({ type: 'arrive', id });
+    // 人在地点范围内就一直检查（比如提前到了、等到 7 点）
+    if (inn && !ui.open) story.event({ type: 'arrive', id });
+    if (inn) storyWait = story.waitHint(id) || storyWait;
     inside[id] = inn;
   }
   prevPos.x = ctl.pos.x; prevPos.z = ctl.pos.z;
@@ -679,7 +732,8 @@ function lifeStep(dt) {
   const join = (a) => a.filter(Boolean).join('　·　');
   const npcText = near.npc && (stopped ? `按 E 和${near.npc.name}说话` : `停车后按 E 和${near.npc.name}说话`);
   const spotText = near.spot && (stopped ? spotPrompt(near.spot) : `停车后${spotPrompt(near.spot)}`);
-  if (npcText) ui.prompt(join([npcText, vehText]));
+  if (storyWait) ui.prompt(storyWait);
+  else if (npcText) ui.prompt(join([npcText, vehText]));
   else if (spotText) ui.prompt(join([spotText, vehText]));
   else if (vehText) ui.prompt(vehText);
   else if (jobs.hint || courier.hint) ui.prompt(jobs.hint || courier.hint);
@@ -729,7 +783,8 @@ function step(dt) {
       if (police.stars > 0) hud.toast('正被通缉，没法回去');
       else { exitVehicle(true); player.reset(W.spawn.x, W.spawn.z, W.spawn.h); enter({ kind: 'scooter' }); hud.toast('回到人民路'); }
     }
-    if (input.pressed('KeyM')) hud.toggleBig();
+    // 刚用 M 关掉地图的那一下不要再打开
+    if (input.pressed('KeyM') && !(performance.now() - (hud.closedAt || 0) < 300)) hud.toggleBig();
     if (input.pressed('KeyO')) setQuality(!state.low);
     if (input.pressed('KeyI')) { state.helpOn = !state.helpOn; helpEl.classList.toggle('hide', !state.helpOn); }
   }
@@ -853,7 +908,9 @@ function step(dt) {
   // HUD
   placeT -= dt;
   if (placeT <= 0) { place = placeName(ctl.pos.x, ctl.pos.z); placeT = 0.25; }
+  updateRoutes(dt);
   const blips = [];
+  if (state.waypoint) blips.push({ x: state.waypoint.x, z: state.waypoint.z, color: '#c86bff', edge: true, r: 6 });
   const obj = jobs.objective() || courier.objective(ctl);
   if (obj && obj.target) blips.push({ x: obj.target.x, z: obj.target.z, color: obj.color, edge: true, r: 5.5 });
   blips.push(...courier.blips());

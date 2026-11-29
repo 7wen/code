@@ -46,7 +46,7 @@
     <span><kbd>T</kbd> 等一小时</span>
     <span><kbd>B</kbd> 挡风被</span>
     <span><kbd>G</kbd> 戴 / 摘头盔</span>
-    <span><kbd>M</kbd> 大地图</span>
+    <span><kbd>M</kbd> 地图 / 导航</span>
     <span><kbd>O</kbd> 切换画质</span>
     <span>鼠标拖动 环顾四周</span>
     <span class="dim"><kbd>I</kbd> 隐藏帮助</span>
@@ -73,7 +73,17 @@
 
 <div id="busted"><h2>被抓了</h2><p></p></div>
 
-<div id="bigmap"><canvas id="bigmapCanvas" width="660" height="660"></canvas><p>青石镇地图（按 M 关闭）</p></div>
+<div id="fullmap">
+  <canvas id="fullmapCanvas"></canvas>
+  <div id="fmInfo"></div>
+  <div class="fmLegend">
+    <span><i style="background:#ff7a2f">饭</i>饭店</span><span><i style="background:#2fa35a">超</i>超市</span><span><i style="background:#3d7fd9">网</i>网咖</span>
+    <span><i style="background:#8e4fc2">台</i>台球</span><span><i style="background:#e0609c">理</i>理发</span><span><i style="background:#b8662a">快</i>快递</span>
+    <span><i style="background:#e0a800">家</i>家</span><span><i class="dot" style="background:#ffd86b"></i>熟人</span><span><i class="dot" style="background:#5b8cff;border-radius:2px"></i>我的车</span>
+    <span><i class="line" style="background:#ffd24a"></i>任务路线</span><span><i class="line" style="background:#c86bff"></i>导航路线</span>
+  </div>
+  <div class="fmHint">滚轮 / +− 缩放 · 拖动或 WASD 平移 · 点击设置导航点（点它取消）· 空格回到自己 · M / Esc 关闭</div>
+</div>
 
 <div id="touch">
   <div class="left">

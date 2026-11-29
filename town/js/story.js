@@ -64,6 +64,9 @@ const STEPS = [
   {
     q: '老同学', text: (ctx) => `晚上 7 点以后去「家常菜馆」参加同学聚会（现在 ${ctx.life.clock()}）`, target: 'restaurant',
     when: (e, ctx) => e.type === 'arrive' && e.id === 'restaurant' && ctx.life.hour >= 19 && ctx.life.hour < 23,
+    // 来早了 / 来晚了的提示
+    wait: (ctx) => (ctx.life.hour < 19 ? `聚会晚上 7 点开始，现在 ${ctx.life.clock()}。按 T 可以原地等一小时`
+      : ctx.life.hour >= 23 ? '聚会已经散了，明天晚上 7 点以后再来' : null),
     run: (ctx) => {
       const paid = ctx.pay(100);
       ctx.life.advance(150);
@@ -179,6 +182,12 @@ export class Story {
     const s = this.step;
     if (s.when(e, this.ctx)) { s.run(this.ctx); return true; }
     return false;
+  }
+
+  // 站在剧情地点但条件还不满足时的提示
+  waitHint(id) {
+    const s = this.step;
+    return s.target === id && s.wait ? s.wait(this.ctx) : null;
   }
 
   smallTalk(id) { return SMALL_TALK[id] ? SMALL_TALK[id](this.ctx) : null; }
