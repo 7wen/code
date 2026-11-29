@@ -1,5 +1,6 @@
 import { damp } from './util.js';
 import { onRoad } from './layout.js';
+import { slide } from './scooter.js';
 
 // 抢来 / 开走的车：通用的自行车运动学模型（汽车不侧倾，两轮车侧倾）
 const SPEC = {
@@ -75,9 +76,8 @@ export class CarDrive {
     }
     if (hit) {
       const l = Math.hypot(nx, nz) || 1;
-      const dot = (fx * nx + fz * nz) / l;
-      const into = -dot * v;
-      if (into > 0) { ev.impact = into; v *= 1 - Math.min(1, Math.abs(dot)) * 0.85; }
+      const r = slide(v, this.heading, [nx / l, nz / l]);
+      if (r) { ev.impact = r.impact; v = r.v; this.heading = r.heading; }
     }
     this.v = v;
     this.odo += sp * dt;

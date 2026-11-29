@@ -163,6 +163,7 @@ export class Traffic {
         type, mesh, len: T.len, wid: T.wid, vmax: T.vmax * rng.range(0.85, 1.1), small: T.small,
         road, dir, off, s, x, z, h: roadHeading(road, dir), v: T.vmax * 0.6,
         turn: null, plan: null, planI: null, lastI: null, stuck: 0, ghost: 0, honkCd: 0, blockT: 0,
+        shift: 0, shiftTarget: 0, passObj: null, cantPass: false,
       };
       this.list.push(a);
       this.place(a);
@@ -206,6 +207,16 @@ export class Traffic {
     return opts;
   }
 
+  // 对向车道前方一段距离内没车
+  oncomingClear(a, dist) {
+    for (const b of this.list) {
+      if (b === a || b.road !== a.road || b.dir === a.dir || b.turn) continue;
+      const rel = (b.s - a.s) * a.dir;
+      if (rel > -6 && rel < dist) return false;
+    }
+    return true;
+  }
+
   makeTurn(a, it, nd, kind) {
     const o = it.other;
     const offN = laneOff(o, a.small);
@@ -228,6 +239,7 @@ export class Traffic {
   }
 
   update(dt, player, peds, extra = []) {
+    this._dt = dt;
     this.t += dt;
     this.events.length = 0;
     const px = player.pos.x, pz = player.pos.z;
@@ -236,23 +248,52 @@ export class Traffic {
       let target = a.vmax;
       if (a.turn) target = Math.min(target, a.turn.vlim);
       const fx = Math.sin(a.h), fz = Math.cos(a.h);
-      let gap = 1e9, byPlayer = false, redStop = false;
-      const check = (x, z, l, w, isPlayer) => {
+      let gap = 1e9, byPlayer = false, redStop = false, blk = null;
+      // passable：停着的东西（你、停在路上的车、行人）可以绕；排队的车流不绕
+      const check = (x, z, l, w, isPlayer, passable = false) => {
         const dx = x - a.x, dz = z - a.z;
         const along = dx * fx + dz * fz;
         if (along <= 0 || along > 28) return;
-        const lat = Math.abs(dx * fz - dz * fx);
-        if (lat > (a.wid + w) / 2 + 0.35) return;
+        const latR = dz * fx - dx * fz;   // 正数在右边
+        if (Math.abs(latR) > (a.wid + w) / 2 + 0.35) return;
         const g = along - (a.len + l) / 2;
-        if (g < gap) { gap = g; byPlayer = !!isPlayer; }
+        if (g < gap) { gap = g; byPlayer = !!isPlayer; blk = passable ? { x, z, l, w, latR } : null; }
       };
-      if (a.ghost <= 0) {
-        for (const b of this.list) if (b !== a && Math.abs(b.x - a.x) < 30 && Math.abs(b.z - a.z) < 30) check(b.x, b.z, b.len, b.wid, false);
+      {
+        // 卡住太久时（ghost）只忽略别的 NPC 车，你和行人照样要让
+        if (a.ghost <= 0) for (const b of this.list) if (b !== a && Math.abs(b.x - a.x) < 30 && Math.abs(b.z - a.z) < 30) check(b.x, b.z, b.len, b.wid, false);
         // 只有占着车行道的才算挡路；停在人行道上、走在人行道上的不管
-        if (playerOnRoad) check(px, pz, player.len || 1.8, player.wid || 0.8, true);
-        for (const o of extra) if (Math.abs(o.x - a.x) < 30 && Math.abs(o.z - a.z) < 30 && onCarriageway(o.x, o.z, o.wid)) check(o.x, o.z, o.len, o.wid, false);
-        for (const p of peds) if (Math.abs(p.x - a.x) < 12 && Math.abs(p.z - a.z) < 12 && onCarriageway(p.x, p.z, 0.3)) check(p.x, p.z, 0.5, 0.5, false);
+        if (playerOnRoad) check(px, pz, player.len || 1.8, player.wid || 0.8, true, Math.abs(player.v) < 4);
+        for (const o of extra) if (Math.abs(o.x - a.x) < 30 && Math.abs(o.z - a.z) < 30 && onCarriageway(o.x, o.z, o.wid)) check(o.x, o.z, o.len, o.wid, false, !o.police);
+        for (const p of peds) if (Math.abs(p.x - a.x) < 12 && Math.abs(p.z - a.z) < 12 && onCarriageway(p.x, p.z, 0.3)) check(p.x, p.z, 0.5, 0.5, false, true);
         target = Math.min(target, Math.max(0, (gap - 2.0) * 0.9));
+      }
+
+      // 前面有停着的东西：先往路中间让一让绕过去，过不去才停
+      if (!a.turn) {
+        if (blk && gap < 22) {
+          const need = (a.wid + blk.w) / 2 + 0.5 - blk.latR;     // 还要往左挪多少
+          const want = a.shift + Math.max(0, need);
+          const maxShift = a.off + a.road.hw - a.wid / 2 - 0.3;  // 最多用到整条路
+          const it = this.nextInter(a);
+          const nearCross = it && (it.s - a.s) * a.dir < it.other.hw + 10;
+          let ok = want <= maxShift && !nearCross;
+          // 要压过中线，就得对面没车
+          if (ok && a.off - want < a.wid / 2 + 0.2) ok = this.oncomingClear(a, 45);
+          if (ok) { a.shiftTarget = Math.max(a.shiftTarget, want); a.passObj = blk; }
+          a.cantPass = !ok;
+        } else a.cantPass = false;
+        if (a.passObj) {
+          const o = a.passObj;
+          const along = (o.x - a.x) * fx + (o.z - a.z) * fz;
+          if (along < -(a.len + o.l) / 2 - 1.5) { a.passObj = null; a.shiftTarget = 0; }
+          else {
+            target = Math.min(target, 5.5);
+            // 还没让开就别撞上去
+            if (blk === o && gap < 2.5) target = 0;
+            else if (blk && blk !== o) target = Math.min(target, Math.max(0, (gap - 2.0) * 0.9));
+          }
+        }
       }
 
       // 红绿灯
@@ -297,15 +338,15 @@ export class Traffic {
       // 加减速
       if (a.v < target) a.v = Math.min(target, a.v + 2.3 * dt);
       else a.v = Math.max(target, a.v - 7.5 * dt);
-      if (a.ghost > 0) { a.ghost -= dt; a.v = Math.max(a.v, 2.5); }
+      if (a.ghost > 0) { a.ghost -= dt; if (gap > 3) a.v = Math.max(a.v, 2.5); }
       if (a.v < 0.2 && !redStop) a.stuck += dt; else a.stuck = 0;
       if (a.stuck > 8 && !byPlayer) { a.ghost = 3; a.stuck = 0; }
 
-      // 被玩家挡住就按喇叭
+      // 被玩家堵住、又绕不过去，等一会儿才按喇叭
       a.honkCd -= dt;
-      if (byPlayer && a.v < 1.5 && gap < 6) a.blockT += dt; else a.blockT = 0;
-      if (a.blockT > 1.8 && a.honkCd <= 0) {
-        a.honkCd = 3 + this.rng.next() * 3;
+      if (byPlayer && a.cantPass && a.v < 1 && gap < 6) a.blockT += dt; else a.blockT = 0;
+      if (a.blockT > 3.5 && a.honkCd <= 0) {
+        a.honkCd = 7 + this.rng.next() * 6;
         this.events.push({ type: 'honk', small: a.small, dist: Math.hypot(a.x - px, a.z - pz) });
       }
 
@@ -337,6 +378,7 @@ export class Traffic {
       if (T.t >= 1) {
         a.road = T.road; a.dir = T.dir; a.off = T.off; a.s = T.s; a.lastI = T.I;
         a.turn = null;
+        a.shift = a.shiftTarget = 0; a.passObj = null;
         a.h = roadHeading(a.road, a.dir);
         [a.x, a.z] = lanePos(a.road, a.s, a.dir, a.off);
       } else {
@@ -347,8 +389,13 @@ export class Traffic {
       return;
     }
     a.s += a.dir * d;
-    [a.x, a.z] = lanePos(a.road, a.s, a.dir, a.off);
-    a.h = roadHeading(a.road, a.dir);
+    // 横向让行：慢慢挪过去，车头跟着稍微偏一点
+    const prev = a.shift;
+    const rate = 1.4 * Math.min(1, 0.4 + a.v / 4) * this._dt;
+    a.shift += Math.max(-rate, Math.min(rate, a.shiftTarget - a.shift));
+    [a.x, a.z] = lanePos(a.road, a.s, a.dir, a.off - a.shift);
+    const lv = this._dt > 0 ? (a.shift - prev) / this._dt : 0;
+    a.h = roadHeading(a.road, a.dir) + Math.atan2(lv, Math.max(a.v, 1.5));
   }
 
   setNight(head, tail) {

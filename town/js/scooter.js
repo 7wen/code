@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp, damp } from './util.js';
+import { clamp, damp, wrapAngle } from './util.js';
 import { buildPlayerScooter } from './models.js';
 import { onRoad } from './layout.js';
 
@@ -7,6 +7,24 @@ import { onRoad } from './layout.js';
 export const MAX_SPEED = 12.5;      // 45 km/h
 const WHEELBASE = 1.42;
 const RADIUS = 0.5;
+
+// 碰撞响应：只去掉“撞进去”的那部分速度，沿着墙面的分量保留，车头顺势往墙面方向偏一点。
+// 擦一下几乎不掉速，正面撞上才会停下。
+export function slide(v, heading, n) {
+  const fx = Math.sin(heading), fz = Math.cos(heading);
+  const vn = v * (fx * n[0] + fz * n[1]);
+  if (vn >= 0) return null;
+  const ux = fx * v - n[0] * vn, uz = fz * v - n[1] * vn;
+  const sp = Math.hypot(ux, uz);
+  const impact = -vn;
+  const loss = impact > 3 ? 0.85 : impact > 1.2 ? 0.95 : 1;
+  let h = heading;
+  if (sp > 0.3) {
+    const s = Math.sign(v);
+    h += wrapAngle(Math.atan2(ux * s, uz * s) - heading) * 0.35;
+  }
+  return { v: Math.sign(v) * sp * loss, heading: h, impact };
+}
 
 export class Player {
   constructor(scene, M, W) {
@@ -99,12 +117,8 @@ export class Player {
     this.pos.z += fz * v * dt;
     const n = this.W.col.resolve(this.pos, RADIUS, dynamic);
     if (n) {
-      const dot = fx * n[0] + fz * n[1];
-      const into = -dot * v;
-      if (into > 0) {
-        ev.impact = into;
-        v *= 1 - Math.min(1, Math.abs(dot)) * 0.92;
-      }
+      const r = slide(v, this.heading, n);
+      if (r) { ev.impact = r.impact; v = r.v; this.heading = r.heading; }
     }
     this.v = v;
     this.odo += Math.abs(v) * dt;

@@ -19,6 +19,8 @@ export class Hero {
     body.castShadow = this.legL.castShadow = this.legR.castShadow = true;
     this.g.add(body, this.legL, this.legR, glasses);
     this.g.visible = false;
+    // 先转身再前倾：前倾绕身体自己的横轴，不会歪到一边
+    this.g.rotation.order = 'YXZ';
     scene.add(this.g);
     this.pos = { x: 0, z: 0 };
     this.y = 0;
@@ -62,6 +64,6 @@ export class Hero {
     const bob = Math.abs(this.v) > 0.1 ? Math.abs(Math.cos(this.walk)) * 0.04 : 0;
     this.g.position.set(this.pos.x, this.y + bob, this.pos.z);
     this.g.rotation.y = this.heading;
-    this.g.rotation.x = Math.abs(this.v) > 3 ? 0.12 : 0;
+    this.g.rotation.x = Math.abs(this.v) > 3 ? 0.1 : 0;
   }
 }

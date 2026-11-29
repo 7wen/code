@@ -226,5 +226,5 @@ export class Police {
     }
     return out;
   }
-  obstacles() { return this.units.map((u) => ({ x: u.x, z: u.z, len: u.len, wid: u.wid })); }
+  obstacles() { return this.units.map((u) => ({ x: u.x, z: u.z, len: u.len, wid: u.wid, police: true })); }
 }
