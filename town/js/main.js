@@ -5,7 +5,7 @@ import { Player } from './scooter.js';
 import { Hero } from './hero.js';
 import { CarDrive } from './drive.js';
 import { Police } from './police.js';
-import { Jobs, marker } from './jobs.js';
+import { Jobs, marker, segDist } from './jobs.js';
 import { Life, isOpen, HOURS } from './life.js';
 import { Story } from './story.js';
 import { UI } from './ui.js';
@@ -595,6 +595,7 @@ function todAt(h) {
 }
 
 const inside = {};
+const prevPos = { x: 0, z: 0 };
 const warned = {};
 
 // 最近的、开着门的某类店
@@ -649,10 +650,12 @@ function lifeStep(dt) {
   // 到达剧情地点
   for (const id in life.places) {
     const P = life.places[id];
-    const inn = Math.hypot(ctl.pos.x - P.x, ctl.pos.z - P.z) < 3;
+    const jump = Math.hypot(ctl.pos.x - prevPos.x, ctl.pos.z - prevPos.z) > 5;
+    const inn = segDist(jump ? ctl.pos.x : prevPos.x, jump ? ctl.pos.z : prevPos.z, ctl.pos.x, ctl.pos.z, P.x, P.z) < 3.6 + (ctl.wid || 0.6) / 2;
     if (inn && !inside[id]) story.event({ type: 'arrive', id });
     inside[id] = inn;
   }
+  prevPos.x = ctl.pos.x; prevPos.z = ctl.pos.z;
 
   life.update(dt, ctl);
 
@@ -670,6 +673,7 @@ function lifeStep(dt) {
   if (npcText) ui.prompt(join([npcText, vehText]));
   else if (spotText) ui.prompt(join([spotText, vehText]));
   else if (vehText) ui.prompt(vehText);
+  else if (jobs.hint) ui.prompt(jobs.hint);
   else ui.prompt('');
   if (state.started && input.pressed('KeyE') && stopped) {
     if (!onFoot) ctl.v = 0;

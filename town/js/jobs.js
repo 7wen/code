@@ -12,12 +12,20 @@ function frontPoint(b, out = 1.6) {
   return { x: cx + nx * (hx + out), z: cz + nz * (hz + out) };
 }
 
+// 点 (x,z) 到线段 (x0,z0)-(x1,z1) 的距离
+export function segDist(x0, z0, x1, z1, x, z) {
+  const dx = x1 - x0, dz = z1 - z0;
+  const l2 = dx * dx + dz * dz;
+  const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - x0) * dx + (z - z0) * dz) / l2)) : 0;
+  return Math.hypot(x0 + dx * t - x, z0 + dz * t - z);
+}
+
 export function marker(color) {
   const g = new THREE.Group();
   const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
-  const cyl = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 2.4, 28, 1, true), mat);
+  const cyl = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 2.4, 32, 1, true), mat);
   cyl.position.y = 1.2;
-  const ring = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.4, 32), mat.clone());
+  const ring = new THREE.Mesh(new THREE.RingGeometry(2.25, 2.6, 40), mat.clone());
   ring.material.opacity = 0.8;
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.2;
@@ -80,9 +88,17 @@ export class Jobs {
       m.userData.arrow.rotation.y += dt * 2;
     }
     if (!this.state) return ev;
-    const slow = Math.abs(F.v) < 6;
+    // 判定：这一帧走过的线段离目标多近（开得快也不会“跳过去”），圈子放大到车身也算
+    let px = this.prevX ?? F.pos.x, pz = this.prevZ ?? F.pos.z;
+    if (Math.hypot(F.pos.x - px, F.pos.z - pz) > 5) { px = F.pos.x; pz = F.pos.z; }   // 瞬移（读档、被抓）不算
+    this.prevX = F.pos.x; this.prevZ = F.pos.z;
+    const R = 3.4 + (F.wid || 0.6) / 2;
+    const near = (t) => segDist(px, pz, F.pos.x, F.pos.z, t.x, t.z) < R;
+    const slow = Math.abs(F.v) < 14.5;   // 52 km/h 以内开过去就算（小电驴怎么开都算）
+    this.hint = null;
     if (this.state === 'pickup') {
-      if (Math.hypot(F.pos.x - this.pickPos.x, F.pos.z - this.pickPos.z) < 2.4 && slow) {
+      if (near(this.pickPos) && !slow) this.hint = '开太快了，减速开进黄圈取餐';
+      if (near(this.pickPos) && slow) {
         // 选一栋远一点的居民楼
         const cands = this.homes.filter((b) => { const d = Math.hypot((b.x0 + b.x1) / 2 - this.pickPos.x, (b.z0 + b.z1) / 2 - this.pickPos.z); return d > 70 && d < 260; });
         const home = cands[(Math.random() * cands.length) | 0] || this.homes[0];
@@ -100,7 +116,8 @@ export class Jobs {
       }
     } else {
       this.timer -= dt;
-      if (Math.hypot(F.pos.x - this.dropPos.x, F.pos.z - this.dropPos.z) < 2.4 && slow) {
+      if (near(this.dropPos) && !slow) this.hint = '开太快了，减速开进绿圈交餐';
+      if (near(this.dropPos) && slow) {
         const tip = this.timer > this.timeMax * 0.4 ? Math.round(2 + Math.random() * 5) : 0;
         ev.money = this.pay + tip;
         ev.msg = tip ? `送达！收入 ¥${this.pay}，好评还打赏 ¥${tip}` : `送达！收入 ¥${this.pay}`;
