@@ -86,8 +86,8 @@ export class UI {
     ch.innerHTML = '';
     this.choices = null;
     if (ln.choices) {
-      who.textContent = ln.who || '你';
-      txt.textContent = ln.text || '';
+      // 选项没配台词时，保留上一句在屏幕上
+      if (ln.text) { who.textContent = ln.who || '你'; who.style.display = ''; txt.textContent = ln.text; }
       this.choices = ln.choices;
       ln.choices.forEach((c, i) => {
         const b = document.createElement('button');

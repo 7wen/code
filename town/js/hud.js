@@ -16,6 +16,7 @@ export const POI = {
   netcafe: { ch: '网', color: '#3d7fd9', name: '网咖' },
   pool: { ch: '台', color: '#8e4fc2', name: '台球' },
   barber: { ch: '理', color: '#e0609c', name: '理发' },
+  express: { ch: '快', color: '#b8662a', name: '快递' },
   home: { ch: '家', color: '#e0a800', name: '家' },
 };
 

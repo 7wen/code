@@ -13,10 +13,10 @@ export function frontPoint(b, out = 1.6) {
 }
 
 // 招牌 → 能干什么
-const KIND_BY_SIGN = { 0: 'shop', 24: 'shop', 6: 'shop', 14: 'netcafe', 15: 'pool', 7: 'barber' };
+const KIND_BY_SIGN = { 0: 'shop', 24: 'shop', 6: 'shop', 14: 'netcafe', 15: 'pool', 7: 'barber', 10: 'express' };
 for (const s of SIGN.EATERY) KIND_BY_SIGN[s] = 'eat';
 // 营业时间（小时，超过 24 表示开到第二天凌晨）
-export const HOURS = { eat: [6, 22], shop: [7, 23], netcafe: [0, 24], pool: [10, 27], barber: [9, 20], home: [0, 24] };
+export const HOURS = { eat: [6, 22], shop: [7, 23], netcafe: [0, 24], pool: [10, 27], barber: [9, 20], home: [0, 24], express: [8, 20] };
 export function isOpen(kind, hour) {
   const [a, b] = HOURS[kind];
   return b > 24 ? hour >= a || hour < b - 24 : hour >= a && hour < b;
@@ -65,7 +65,7 @@ function spotSign(name, kind) {
   x.textAlign = 'left';
   x.font = `bold 38px ${FONT}`; x.fillText(name, x0 + 104, 50);
   x.font = `26px ${FONT}`; x.fillStyle = 'rgba(255,255,255,0.75)';
-  x.fillText(kind === 'home' ? '回家：吃饭 / 睡觉 / 存档' : `营业 ${hoursText(kind)}　按 E 进店`, x0 + 104, 90);
+  x.fillText(kind === 'home' ? '回家：吃饭 / 睡觉 / 存档' : kind === 'express' ? `营业 ${hoursText(kind)}　按 E 领件派送` : `营业 ${hoursText(kind)}　按 E 进店`, x0 + 104, 90);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false }));

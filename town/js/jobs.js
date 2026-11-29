@@ -73,6 +73,7 @@ export class Jobs {
 
   cancel() {
     this.state = null;
+    this.awaiting = false;
     this.pick.visible = this.drop.visible = false;
     return '订单已取消';
   }
@@ -98,38 +99,51 @@ export class Jobs {
     this.hint = null;
     if (this.state === 'pickup') {
       if (near(this.pickPos) && !slow) this.hint = '开太快了，减速开进黄圈取餐';
-      if (near(this.pickPos) && slow) {
-        // 选一栋远一点的居民楼
-        const cands = this.homes.filter((b) => { const d = Math.hypot((b.x0 + b.x1) / 2 - this.pickPos.x, (b.z0 + b.z1) / 2 - this.pickPos.z); return d > 70 && d < 260; });
-        const home = cands[(Math.random() * cands.length) | 0] || this.homes[0];
-        const p = frontPoint(home, 1.4);
-        this.dropPos = p;
-        this.dropName = placeName(p.x, p.z);
-        const dist = Math.hypot(p.x - this.pickPos.x, p.z - this.pickPos.z);
-        this.timeMax = this.timer = Math.round(28 + dist / 5.5);
-        this.pay = Math.round(6 + dist * 0.045);
-        this.drop.position.set(p.x, 0.02, p.z);
-        this.drop.visible = true;
-        this.pick.visible = false;
-        this.state = 'deliver';
-        ev.msg = `取到餐了，送到${this.dropName}，限时 ${this.timer} 秒`;
-      }
+      if (near(this.pickPos) && slow && !this.awaiting) { this.awaiting = true; ev.atPickup = true; }
     } else {
       this.timer -= dt;
       if (near(this.dropPos) && !slow) this.hint = '开太快了，减速开进绿圈交餐';
-      if (near(this.dropPos) && slow) {
-        const tip = this.timer > this.timeMax * 0.4 ? Math.round(2 + Math.random() * 5) : 0;
-        ev.money = this.pay + tip;
-        ev.msg = tip ? `送达！收入 ¥${this.pay}，好评还打赏 ¥${tip}` : `送达！收入 ¥${this.pay}`;
-        this.done++;
-        this.cancel();
-      } else if (this.timer <= 0) {
+      if (near(this.dropPos) && slow && !this.awaiting) { this.awaiting = true; ev.atDrop = true; }
+      else if (this.timer <= 0 && !this.awaiting) {
         ev.money = -5;
         ev.msg = '超时了……顾客给了差评，扣 ¥5';
         this.cancel();
       }
     }
     return ev;
+  }
+
+  // 取到餐（和店员说完话之后调用）
+  pickup() {
+    const cands = this.homes.filter((b) => { const d = Math.hypot((b.x0 + b.x1) / 2 - this.pickPos.x, (b.z0 + b.z1) / 2 - this.pickPos.z); return d > 70 && d < 260; });
+    const home = cands[(Math.random() * cands.length) | 0] || this.homes[0];
+    const p = frontPoint(home, 1.4);
+    this.dropPos = p;
+    this.dropName = placeName(p.x, p.z);
+    const dist = Math.hypot(p.x - this.pickPos.x, p.z - this.pickPos.z);
+    this.timeMax = this.timer = Math.round(28 + dist / 5.5);
+    this.pay = Math.round(6 + dist * 0.045);
+    this.drop.position.set(p.x, 0.02, p.z);
+    this.drop.visible = true;
+    this.pick.visible = false;
+    this.state = 'deliver';
+    this.awaiting = false;
+    return `取到餐了，送到${this.dropName}，限时 ${this.timer} 秒`;
+  }
+
+  // 送达（和顾客说完话之后调用）。res：对话里产生的加减钱、打赏
+  complete(res, order) {
+    const fast = this.timer > this.timeMax * 0.4;
+    let tip = res.tip ?? (fast ? Math.round(2 + Math.random() * 5) : 0);
+    const extra = (res.bonus || 0) + (order.bonus || 0);
+    const money = Math.max(0, this.pay + tip + extra);
+    this.done++;
+    this.cancel();
+    const parts = [`收入 ¥${this.pay}`];
+    if (tip) parts.push(`打赏 ¥${tip}`);
+    if (extra > 0) parts.push(`额外 ¥${extra}`);
+    if (extra < 0) parts.push(`扣 ¥${-extra}`);
+    return { money, msg: `送达！${parts.join('，')}` };
   }
 
   // HUD 上的任务目标

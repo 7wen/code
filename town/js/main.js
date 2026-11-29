@@ -9,6 +9,7 @@ import { Jobs, marker, segDist } from './jobs.js';
 import { Life, isOpen, HOURS } from './life.js';
 import { Story } from './story.js';
 import { UI } from './ui.js';
+import { pickupDialog, dropDialog, Courier } from './gigs.js';
 import { Traffic } from './traffic.js';
 import { Peds } from './peds.js';
 import { Hud } from './hud.js';
@@ -69,7 +70,7 @@ const TOD = [
 const state = { tod: 0, todFrom: TOD[0], todT: 1, camMode: 0, started: false, shake: 0, yawOff: 0, pitchOff: 0, helpOn: true };
 let M, W, player, traffic, peds, hud, input, sound, hero, police, jobs, ctl;
 const owned = [];   // 抢来的车
-let life, story, ui, storyMarker;
+let life, story, ui, storyMarker, courier, ctx;
 const flags = {};
 const messages = [];
 let unread = 0;
@@ -225,12 +226,13 @@ function init() {
   state.money = 500;
   life = new Life(scene, M, W);
   ui = new UI();
+  courier = new Courier(scene, W);
   storyMarker = marker(0xffd24a);
   scene.add(storyMarker);
   input = new Input(canvas);
   hud = new Hud(W);
   sound = new Sound();
-  const ctx = {
+  ctx = {
     life, ui, flags,
     money: () => state.money,
     pay(n) { if (state.money < n) return false; state.money -= n; return true; },
@@ -276,6 +278,7 @@ function init() {
   // 调试用：瞬移、快进模拟
   window.__town = {
     scene, camera, player, traffic, peds, W, M, state, setTOD, renderer, police, jobs, owned, life, story, ui, flags, messages,
+    get courier() { return courier; },
     get ctl() { return ctl; }, get hero() { return hero; },
     teleport(x, z, h) {
       if (ctl === player) player.reset(x, z, h);
@@ -493,6 +496,12 @@ function openSpot(s) {
     ui.menu(s.name, '店里放着十年前的流行歌。', [
       { text: '剪个头', sub: '¥20　心情 +8　30 分钟', fn: buy(20, '剪完头，清爽多了', () => { life.advance(30); life.add('mood', 8); flags.haircut = true; }) },
     ]);
+  } else if (s.kind === 'express') {
+    const items = courier.active
+      ? [{ text: '把剩下的件退回去', sub: `还剩 ${courier.left} 件没送`, fn: () => { hud.toast(courier.cancel()); } }]
+      : [{ text: '领一批件去派', sub: jobs.active ? '手上还有外卖单，先送完' : '5 件，每件 ¥4，晚上八点前派完再奖 ¥10', disabled: jobs.active,
+          fn: () => { hud.toast(courier.start(s), 3.5); } }];
+    ui.menu(s.name, '站长：缺人手，按件算钱，随时来。', items);
   } else if (s.kind === 'home') {
     const dinner = h >= 17 && h < 20 && flags.dinnerDay !== life.day;
     const sleepy = h >= 21 || h < 6 || N.energy < 35;
@@ -673,7 +682,7 @@ function lifeStep(dt) {
   if (npcText) ui.prompt(join([npcText, vehText]));
   else if (spotText) ui.prompt(join([spotText, vehText]));
   else if (vehText) ui.prompt(vehText);
-  else if (jobs.hint) ui.prompt(jobs.hint);
+  else if (jobs.hint || courier.hint) ui.prompt(jobs.hint || courier.hint);
   else ui.prompt('');
   if (state.started && input.pressed('KeyE') && stopped) {
     if (!onFoot) ctl.v = 0;
@@ -711,7 +720,7 @@ function step(dt) {
   // 按键
   if (active) {
     if (input.pressed('KeyF')) toggleVehicle();
-    if (input.pressed('KeyJ')) hud.toast(flags.jobs ? jobs.toggle(ctl) : '还没有外卖骑手账号——先去找阿强');
+    if (input.pressed('KeyJ')) hud.toast(!flags.jobs ? '还没有外卖骑手账号——先去找阿强' : courier.active ? '正在派快递，送完再接外卖' : jobs.toggle(ctl));
     if (input.pressed('KeyC')) { state.camMode = (state.camMode + 1) % CAM_MODES.length; hud.toast('镜头：' + CAM_MODES[state.camMode].name); camInit = false; }
     if (input.pressed('KeyT')) { life.advance(60); applyTOD(...todAt(life.hour)); hud.toast(`等了一个小时　${life.clock()}`); }
     if (input.pressed('KeyB') && ctl === player) { player.m.quilt.visible = !player.m.quilt.visible; hud.toast(player.m.quilt.visible ? '挡风被：装上了，暖和' : '挡风被：拆了'); }
@@ -780,6 +789,42 @@ function step(dt) {
   // 外卖
   const jev = jobs.update(dt, ctl);
   if (jev.msg) hud.toast(jev.msg);
+  if (jev.atPickup) {
+    if (ctl !== hero) ctl.v = 0;
+    jobs.order = { bonus: 0 };
+    pickupDialog(jobs.shopName, ctx, jobs.order, () => hud.toast(jobs.pickup(), 3));
+  }
+  if (jev.atDrop) {
+    if (ctl !== hero) ctl.v = 0;
+    const order = jobs.order || { bonus: 0 };
+    order.late = jobs.timer < jobs.timeMax * 0.4;
+    dropDialog(jobs.dropName, ctx, order, (res) => {
+      const r = jobs.complete(res, order);
+      state.money += r.money;
+      sound.cash();
+      hud.toast(r.msg, 3);
+      story.event({ type: 'job' });
+      saveGame();
+    });
+  }
+  // 快递派件
+  const cev = courier.update(dt, ctl);
+  if (cev.atStop) {
+    if (ctl !== hero) ctl.v = 0;
+    courier.deliverDialog(cev.atStop, ctx, (pay) => {
+      state.money += pay;
+      if (pay) sound.cash();
+      if (courier.left === 0) {
+        const early = life.hour < 20;
+        const bonus = early ? 10 : 0;
+        state.money += bonus;
+        flags.parcels = (flags.parcels || 0) + courier.stops.length;
+        hud.toast(`这批派完了！共 ¥${courier.earned}${bonus ? `，按时完成奖励 ¥${bonus}` : ''}`, 3.5);
+        courier.cancel();
+      } else hud.toast(pay ? `派件 +¥${pay}，还剩 ${courier.left} 件` : `这件被投诉了，还剩 ${courier.left} 件`, 2.5);
+      saveGame();
+    });
+  }
   if (jev.money) { state.money = Math.max(0, state.money + jev.money); saveMoney(); if (jev.money > 0) { sound.cash(); story.event({ type: 'job' }); } }
 
 
@@ -809,8 +854,9 @@ function step(dt) {
   placeT -= dt;
   if (placeT <= 0) { place = placeName(ctl.pos.x, ctl.pos.z); placeT = 0.25; }
   const blips = [];
-  const obj = jobs.objective();
-  if (obj) blips.push({ x: obj.target.x, z: obj.target.z, color: obj.color, edge: true, r: 5.5 });
+  const obj = jobs.objective() || courier.objective(ctl);
+  if (obj && obj.target) blips.push({ x: obj.target.x, z: obj.target.z, color: obj.color, edge: true, r: 5.5 });
+  blips.push(...courier.blips());
   const st = story.target() && life.places[story.target()];
   storyMarker.visible = !!st;
   if (st) {
