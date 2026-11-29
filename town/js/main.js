@@ -654,6 +654,8 @@ function lifeStep(dt) {
     inside[id] = inn;
   }
 
+  life.update(dt, ctl);
+
   // 附近能互动的
   // 不下车也能说话、进店（交接任务）：车停稳就行
   const onFoot = ctl === hero;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SIGN, SIGN_NAMES, FONT } from './textures.js';
 import { pedGeos } from './models.js';
+import { POI } from './hud.js';
 
 // 小镇生活：时钟、需求（饱腹/精力/心情）、能进去的店、镇上的熟人
 const NORMAL = { 'z+': [0, 1], 'z-': [0, -1], 'x+': [1, 0], 'x-': [-1, 0] };
@@ -38,6 +39,39 @@ function label(text, color = '#ffffff') {
   s.position.y = 2.15;
   s.renderOrder = 5;
   return s;
+}
+
+// 门口的提示牌：图标 + 店名 + 营业时间
+function hoursText(kind) {
+  const [a, b] = HOURS[kind];
+  if (a === 0 && b === 24) return '24 小时';
+  return `${a}:00–${b > 24 ? b - 24 : b}:00`;
+}
+function spotSign(name, kind) {
+  const st = POI[kind];
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 128;
+  const x = c.getContext('2d');
+  x.font = `bold 40px ${FONT}`;
+  const w = Math.min(500, Math.max(x.measureText(name).width, 150) + 130);
+  const x0 = 256 - w / 2;
+  x.fillStyle = 'rgba(20,22,26,0.78)';
+  x.beginPath(); x.roundRect(x0, 14, w, 100, 50); x.fill();
+  x.fillStyle = st.color;
+  x.beginPath(); x.arc(x0 + 50, 64, 38, 0, Math.PI * 2); x.fill();
+  x.strokeStyle = '#fff'; x.lineWidth = 4; x.stroke();
+  x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.font = `bold 44px ${FONT}`; x.fillText(st.ch, x0 + 50, 66);
+  x.textAlign = 'left';
+  x.font = `bold 38px ${FONT}`; x.fillText(name, x0 + 104, 50);
+  x.font = `26px ${FONT}`; x.fillStyle = 'rgba(255,255,255,0.75)';
+  x.fillText(kind === 'home' ? '回家：吃饭 / 睡觉 / 存档' : `营业 ${hoursText(kind)}　按 E 进店`, x0 + 104, 90);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false }));
+  sp.scale.set(3.4, 0.85, 1);
+  sp.renderOrder = 6;
+  return sp;
 }
 
 export class Life {
@@ -79,6 +113,25 @@ export class Life {
       Object.assign(P, { id: k, x: p.x, z: p.z, h: p.h });
     }
     this.spots.push({ kind: 'home', x: this.places.home.x, z: this.places.home.z, b: homeB, name: '家' });
+
+    // 每个能进的地方：门口浮着的提示牌 + 地上的光圈（站进去按 E）
+    for (const sp of this.spots) {
+      const g = new THREE.Group();
+      const y = W.ground.heightAt(sp.x, sp.z);
+      g.position.set(sp.x, y, sp.z);
+      const sign = spotSign(sp.name, sp.kind);
+      sign.position.y = 2.0;
+      const ring = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.25, 40), new THREE.MeshBasicMaterial({
+        color: POI[sp.kind].color, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending,
+        polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+      }));
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.03;
+      g.add(sign, ring);
+      g.visible = false;
+      scene.add(g);
+      sp.marker = { g, sign, ring, open: true };
+    }
 
     // 熟人
     const npcDefs = [
@@ -145,6 +198,22 @@ export class Life {
   // 熟人轻微晃动，靠近时转头看你
   update(dt, F) {
     this.t += dt;
+    // 提示牌：40 米内显示，远了渐隐；关门的变灰
+    const h = this.hour;
+    for (const sp of this.spots) {
+      const m = sp.marker;
+      if (!m) continue;
+      const d = Math.hypot(F.pos.x - sp.x, F.pos.z - sp.z);
+      m.g.visible = d < 45;
+      if (!m.g.visible) continue;
+      const open = isOpen(sp.kind, h);
+      const fade = Math.min(1, (45 - d) / 10);
+      m.sign.material.opacity = fade * (open ? 1 : 0.45);
+      m.sign.material.color.setScalar(open ? 1 : 0.55);
+      m.sign.position.y = 2.0 + Math.sin(this.t * 2 + sp.x) * 0.05;
+      m.ring.visible = open && d < 22;
+      m.ring.material.opacity = (0.35 + Math.sin(this.t * 3) * 0.15) * (d < 2.6 ? 1.6 : 1);
+    }
     for (const id in this.npcs) {
       const p = this.npcs[id];
       const d = Math.hypot(F.pos.x - p.x, F.pos.z - p.z);
