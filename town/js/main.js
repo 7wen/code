@@ -113,6 +113,18 @@ function setTOD(i) {
   applyTOD(...todAt(life.hour));
 }
 
+// 画质：低画质关掉阴影、降低分辨率，老电脑也能跑顺
+function setQuality(low) {
+  state.low = low;
+  renderer.setPixelRatio(low ? Math.min(1, window.devicePixelRatio) : Math.min(window.devicePixelRatio, 1.75));
+  renderer.setSize(innerWidth, innerHeight);
+  sun.castShadow = !low;
+  renderer.shadowMap.enabled = !low;
+  scene.traverse((o) => { if (o.material) { const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach((m) => { m.needsUpdate = true; }); } });
+  try { localStorage.setItem('qingshi.low', low ? '1' : ''); } catch (e) { /* 无所谓 */ }
+  if (hud) hud.toast(low ? '画质：低（关阴影、降分辨率）' : '画质：高');
+}
+
 function resize() {
   renderer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
@@ -230,6 +242,7 @@ function init() {
   if (saved) document.getElementById('goBtn').textContent = '继续上次的日子';
   document.getElementById('newBtn').hidden = !saved;
   applyTOD(...todAt(life.hour));
+  try { if (localStorage.getItem('qingshi.low')) setQuality(true); } catch (e) { /* 无所谓 */ }
   updateCamera(0.016);
   loadingEl.classList.add('hide');
   startEl.classList.add('show');
@@ -288,9 +301,15 @@ function init() {
 let last = performance.now();
 let placeT = 0;
 let place = '';
+let fps = 60, fpsT = 0.5, fpsN = 0;
 function loop(now) {
   requestAnimationFrame(loop);
-  const dt = Math.min(0.05, (now - last) / 1000);
+  // 帧率低时不再让游戏变成慢动作：最多补 0.1 秒，操控的车辆再细分小步计算
+  const raw = (now - last) / 1000;
+  const dt = Math.min(0.1, raw);
+  fpsN++;
+  fpsT -= raw;
+  if (fpsT <= 0) { fps = fpsN / (0.5 - fpsT); fpsN = 0; fpsT = 0.5; const el = document.getElementById('fps'); if (el) { el.textContent = `${Math.round(fps)} FPS${state.low ? ' · 低画质' : ''}`; el.classList.toggle('bad', fps < 25); } }
   last = now;
   step(dt);
   renderer.render(scene, camera);
@@ -656,6 +675,7 @@ function step(dt) {
       else { exitVehicle(true); player.reset(W.spawn.x, W.spawn.z, W.spawn.h); enter({ kind: 'scooter' }); hud.toast('回到人民路'); }
     }
     if (input.pressed('KeyM')) hud.toggleBig();
+    if (input.pressed('KeyO')) setQuality(!state.low);
     if (input.pressed('KeyI')) { state.helpOn = !state.helpOn; helpEl.classList.toggle('hide', !state.helpOn); }
   }
   const idle = { throttle: 0, brake: 0, steer: 0, handbrake: false, run: false };
@@ -667,7 +687,9 @@ function step(dt) {
   const dyn = traffic.circles.concat(peds.circles, police.circles(), tmpCircles);
 
   const speedBefore = Math.abs(ctl.v);
-  const ev = ctl.update(dt, active ? input : idle, dyn);
+  const sub = Math.max(1, Math.ceil(dt / 0.034));
+  const ev = { impact: 0 };
+  for (let i = 0; i < sub; i++) ev.impact = Math.max(ev.impact, ctl.update(dt / sub, active ? input : idle, dyn).impact);
   if (ctl !== player) player.update(dt, idle, []);
   if (ev.impact > 2.2) {
     state.shake = Math.min(0.35, ev.impact * 0.04);
