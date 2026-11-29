@@ -11,21 +11,21 @@ export const ROAD_Y = { lane: 0.03, country: 0.04, street: 0.05, main: 0.06 };
 
 // axis:'x' 表示沿 x 方向延伸（东西向），c 为其 z 坐标；axis:'z' 为南北向，c 为其 x 坐标。
 export const ROADS = [
-  { name: '人民路', axis: 'x', c: 0, a0: -340, a1: 340, w: 14, sw: 4, kind: 'main' },
-  { name: '建设路', axis: 'z', c: 0, a0: -340, a1: 340, w: 12, sw: 3.5, kind: 'main' },
-  { name: '解放街', axis: 'x', c: -100, a0: -203.5, a1: 203.5, w: 8, sw: 2.5, kind: 'street' },
-  { name: '新华路', axis: 'x', c: 100, a0: -203.5, a1: 203.5, w: 8, sw: 2.5, kind: 'street' },
-  { name: '滨河路', axis: 'x', c: 170, a0: -340, a1: 340, w: 7, sw: 2, kind: 'street' },
-  { name: '北环路', axis: 'x', c: -190, a0: -340, a1: 340, w: 7, sw: 1.5, kind: 'country' },
+  { name: '人民路', axis: 'x', c: 0, a0: -340, a1: 340, w: 14, sw: 7, kind: 'main' },
+  { name: '建设路', axis: 'z', c: 0, a0: -340, a1: 340, w: 12, sw: 6, kind: 'main' },
+  { name: '解放街', axis: 'x', c: -100, a0: -203.5, a1: 203.5, w: 8, sw: 4.5, kind: 'street' },
+  { name: '新华路', axis: 'x', c: 100, a0: -203.5, a1: 203.5, w: 8, sw: 4.5, kind: 'street' },
+  { name: '滨河路', axis: 'x', c: 170, a0: -340, a1: 340, w: 7, sw: 3.5, kind: 'street' },
+  { name: '北环路', axis: 'x', c: -190, a0: -340, a1: 340, w: 7, sw: 3, kind: 'country' },
   { name: '南岸村道', axis: 'x', c: 250, a0: -340, a1: 340, w: 6, sw: 0, kind: 'country' },
-  { name: '文化路', axis: 'z', c: -130, a0: -193.5, a1: 173.5, w: 8, sw: 2.5, kind: 'street' },
-  { name: '东风路', axis: 'z', c: 130, a0: -193.5, a1: 253, w: 8, sw: 2.5, kind: 'street' },
-  { name: '西环路', axis: 'z', c: -200, a0: -193.5, a1: 173.5, w: 7, sw: 1.5, kind: 'country' },
-  { name: '东环路', axis: 'z', c: 200, a0: -193.5, a1: 173.5, w: 7, sw: 1.5, kind: 'country' },
-  { name: '槐树巷', axis: 'x', c: -50, a0: -200, a1: 200, w: 4.5, sw: 0.8, kind: 'lane' },
-  { name: '桂花巷', axis: 'x', c: 50, a0: -200, a1: 200, w: 4.5, sw: 0.8, kind: 'lane' },
-  { name: '石板巷', axis: 'z', c: -65, a0: -190, a1: 170, w: 4.5, sw: 0.8, kind: 'lane' },
-  { name: '井头巷', axis: 'z', c: 65, a0: -190, a1: 170, w: 4.5, sw: 0.8, kind: 'lane' },
+  { name: '文化路', axis: 'z', c: -130, a0: -193.5, a1: 173.5, w: 8, sw: 4.5, kind: 'street' },
+  { name: '东风路', axis: 'z', c: 130, a0: -193.5, a1: 253, w: 8, sw: 4.5, kind: 'street' },
+  { name: '西环路', axis: 'z', c: -200, a0: -193.5, a1: 173.5, w: 7, sw: 3, kind: 'country' },
+  { name: '东环路', axis: 'z', c: 200, a0: -193.5, a1: 173.5, w: 7, sw: 3, kind: 'country' },
+  { name: '槐树巷', axis: 'x', c: -50, a0: -200, a1: 200, w: 4.5, sw: 1.8, kind: 'lane' },
+  { name: '桂花巷', axis: 'x', c: 50, a0: -200, a1: 200, w: 4.5, sw: 1.8, kind: 'lane' },
+  { name: '石板巷', axis: 'z', c: -65, a0: -190, a1: 170, w: 4.5, sw: 1.8, kind: 'lane' },
+  { name: '井头巷', axis: 'z', c: 65, a0: -190, a1: 170, w: 4.5, sw: 1.8, kind: 'lane' },
 ];
 ROADS.forEach((r, i) => { r.id = i; r.hw = r.w / 2; r.inters = []; });
 

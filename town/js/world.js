@@ -60,8 +60,18 @@ export function buildWorld(scene, M) {
 
   // ---------- 地面、河道 ----------
   const R = L.RIVER;
-  B.floor(M.ground, -2000, -2000, 2000, R.z0, 0, 24);
-  B.floor(M.ground, -2000, R.z1, 2000, 2000, 0, 24);
+  // 地面切成 50 米的小块，并比路面低几厘米：一整块 4 公里的大三角形在低视角下深度精度不够，会和路面“打架”
+  const GY = -0.04, GT = 50, GR = 500;
+  const groundRect = (x0, z0, x1, z1) => {
+    if (z1 <= R.z0 || z0 >= R.z1) { B.floor(M.ground, x0, z0, x1, z1, GY, 24); return; }
+    if (z0 < R.z0) B.floor(M.ground, x0, z0, x1, R.z0, GY, 24);
+    if (z1 > R.z1) B.floor(M.ground, x0, R.z1, x1, z1, GY, 24);
+  };
+  for (let x = -GR; x < GR; x += GT) for (let z = -GR; z < GR; z += GT) groundRect(x, z, x + GT, z + GT);
+  groundRect(-2000, -2000, 2000, -GR);
+  groundRect(-2000, GR, 2000, 2000);
+  groundRect(-2000, -GR, -GR, GR);
+  groundRect(GR, -GR, 2000, GR);
   B.floor(M.bed, -2000, R.z0, 2000, R.z1, R.bed, 8);
   B.wall(M.bank, -2000, R.z0, 2000, R.z0, R.bed, 0, 4, 4, 0, R.bed);
   B.wall(M.bank, 2000, R.z1, -2000, R.z1, R.bed, 0, 4, 4, 0, R.bed);
@@ -648,7 +658,7 @@ export function buildWorld(scene, M) {
         if (lampSide) for (let a = e.a0 + 4; a < e.a1 - 3; a += 30) { const [x, z] = pt(a, 0.3); upole(`${r.id}:${e.key}`, x, z, a, e.axis === 'x' ? Math.PI / 2 : 0); }
       }
       if (r.sw >= 2) {
-        const off = r.kind === 'main' ? 1.7 : r.sw * 0.52;
+        const off = r.sw * (r.kind === 'main' ? 0.35 : 0.42);
         const [x0, z0] = pt(e.a0 + 1, off), [x1, z1] = pt(e.a1 - 1, off);
         W.pedPaths.push({ x0, z0, x1, z1 });
       }

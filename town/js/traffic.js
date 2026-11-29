@@ -15,6 +15,16 @@ const ROAD_W = { main: 4, street: 2.5, country: 1.2, lane: 0.6 };
 const LIGHT_CYCLE = 32;
 const MAIN_X = L.ROADS[0], MAIN_Z = L.ROADS[1];
 
+// 某个东西（半宽 w/2）有没有压到车行道上
+function onCarriageway(x, z, w = 0) {
+  const m = w / 2;
+  for (const r of L.ROADS) {
+    if (r.axis === 'x') { if (x >= r.a0 && x <= r.a1 && Math.abs(z - r.c) < r.hw + m) return true; }
+    else if (z >= r.a0 && z <= r.a1 && Math.abs(x - r.c) < r.hw + m) return true;
+  }
+  return false;
+}
+
 function laneOff(r, small) {
   if (r.kind === 'lane') return small ? 1.4 : 1.1;
   if (r.w >= 12) return small ? r.hw - 1.0 : 1.9;
@@ -221,6 +231,7 @@ export class Traffic {
     this.t += dt;
     this.events.length = 0;
     const px = player.pos.x, pz = player.pos.z;
+    const playerOnRoad = onCarriageway(px, pz, player.wid || 0.8);
     for (const a of this.list) {
       let target = a.vmax;
       if (a.turn) target = Math.min(target, a.turn.vlim);
@@ -237,9 +248,10 @@ export class Traffic {
       };
       if (a.ghost <= 0) {
         for (const b of this.list) if (b !== a && Math.abs(b.x - a.x) < 30 && Math.abs(b.z - a.z) < 30) check(b.x, b.z, b.len, b.wid, false);
-        check(px, pz, player.len || 1.8, player.wid || 0.8, true);
-        for (const o of extra) if (Math.abs(o.x - a.x) < 30 && Math.abs(o.z - a.z) < 30) check(o.x, o.z, o.len, o.wid, false);
-        for (const p of peds) if (Math.abs(p.x - a.x) < 12 && Math.abs(p.z - a.z) < 12) check(p.x, p.z, 0.5, 0.5, false);
+        // 只有占着车行道的才算挡路；停在人行道上、走在人行道上的不管
+        if (playerOnRoad) check(px, pz, player.len || 1.8, player.wid || 0.8, true);
+        for (const o of extra) if (Math.abs(o.x - a.x) < 30 && Math.abs(o.z - a.z) < 30 && onCarriageway(o.x, o.z, o.wid)) check(o.x, o.z, o.len, o.wid, false);
+        for (const p of peds) if (Math.abs(p.x - a.x) < 12 && Math.abs(p.z - a.z) < 12 && onCarriageway(p.x, p.z, 0.3)) check(p.x, p.z, 0.5, 0.5, false);
         target = Math.min(target, Math.max(0, (gap - 2.0) * 0.9));
       }
 
