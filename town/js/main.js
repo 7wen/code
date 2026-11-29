@@ -338,6 +338,14 @@ function nearestEnterable() {
   return best;
 }
 
+const VEH_NAME = { car: '轿车', van: '面包车', truck: '农用车', trike: '电动三轮', ebike: '电动车', police: '警车' };
+function vehiclePrompt(t) {
+  if (t.kind === 'scooter') return '按 F 骑上小电驴';
+  if (t.kind === 'owned') return `按 F 上${VEH_NAME[t.c.type] || '车'}`;
+  if (t.a.type === 'police') return '按 F 抢警车（通缉 +2）';
+  return `按 F 抢这辆${VEH_NAME[t.a.type] || '车'}（会被通缉）`;
+}
+
 function enter(t) {
   if (t.kind === 'scooter') {
     player.setRiding(true);
@@ -596,8 +604,13 @@ function lifeStep(dt) {
 
   // 附近能互动的
   const near = ctl === hero ? life.nearby(hero.pos.x, hero.pos.z) : { npc: null, spot: null };
-  if (near.npc) ui.prompt(`按 E 和${near.npc.name}说话`);
-  else if (near.spot) ui.prompt(spotPrompt(near.spot));
+  // 附近有车：提示按 F 上车
+  const veh = ctl === hero ? nearestEnterable() : null;
+  const vehText = veh && vehiclePrompt(veh);
+  const join = (a) => a.filter(Boolean).join('　·　');
+  if (near.npc) ui.prompt(join([`按 E 和${near.npc.name}说话`, vehText]));
+  else if (near.spot) ui.prompt(join([spotPrompt(near.spot), vehText]));
+  else if (vehText) ui.prompt(vehText);
   else if (ctl !== hero && Math.abs(ctl.v) < 1 && (life.nearby(ctl.pos.x, ctl.pos.z).npc || life.nearby(ctl.pos.x, ctl.pos.z).spot)) ui.prompt('按 F 下车');
   else ui.prompt('');
   if (state.started && input.pressed('KeyE')) {
