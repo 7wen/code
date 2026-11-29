@@ -158,10 +158,11 @@ export class Life {
   }
 
   // 附近能说话的人 / 能进的店
-  nearby(x, z) {
-    let npc = null, nd = 2.4;
+  // pad：坐在车上时车身占的宽度，范围相应放大
+  nearby(x, z, pad = 0) {
+    let npc = null, nd = 2.4 + pad;
     for (const id in this.npcs) { const p = this.npcs[id]; const d = Math.hypot(p.x - x, p.z - z); if (d < nd) { nd = d; npc = p; } }
-    let spot = null, sd = 2.6;
+    let spot = null, sd = 2.6 + pad;
     for (const s of this.spots) { const d = Math.hypot(s.x - x, s.z - z); if (d < sd) { sd = d; spot = s; } }
     return { npc, spot };
   }

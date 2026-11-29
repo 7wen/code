@@ -603,17 +603,22 @@ function lifeStep(dt) {
   }
 
   // 附近能互动的
-  const near = ctl === hero ? life.nearby(hero.pos.x, hero.pos.z) : { npc: null, spot: null };
+  // 不下车也能说话、进店（交接任务）：车停稳就行
+  const onFoot = ctl === hero;
+  const near = life.nearby(ctl.pos.x, ctl.pos.z, onFoot ? 0 : ctl.wid / 2 + 0.9);
+  const stopped = onFoot || Math.abs(ctl.v) < 1.5;
   // 附近有车：提示按 F 上车
-  const veh = ctl === hero ? nearestEnterable() : null;
+  const veh = onFoot ? nearestEnterable() : null;
   const vehText = veh && vehiclePrompt(veh);
   const join = (a) => a.filter(Boolean).join('　·　');
-  if (near.npc) ui.prompt(join([`按 E 和${near.npc.name}说话`, vehText]));
-  else if (near.spot) ui.prompt(join([spotPrompt(near.spot), vehText]));
+  const npcText = near.npc && (stopped ? `按 E 和${near.npc.name}说话` : `停车后按 E 和${near.npc.name}说话`);
+  const spotText = near.spot && (stopped ? spotPrompt(near.spot) : `停车后${spotPrompt(near.spot)}`);
+  if (npcText) ui.prompt(join([npcText, vehText]));
+  else if (spotText) ui.prompt(join([spotText, vehText]));
   else if (vehText) ui.prompt(vehText);
-  else if (ctl !== hero && Math.abs(ctl.v) < 1 && (life.nearby(ctl.pos.x, ctl.pos.z).npc || life.nearby(ctl.pos.x, ctl.pos.z).spot)) ui.prompt('按 F 下车');
   else ui.prompt('');
-  if (state.started && input.pressed('KeyE')) {
+  if (state.started && input.pressed('KeyE') && stopped) {
+    if (!onFoot) ctl.v = 0;
     if (near.npc) talk(near.npc);
     else if (near.spot) openSpot(near.spot);
   }
